@@ -97,7 +97,16 @@ Use o projeto do Supabase que você já tem.
 
 ### Usar de casa / lançar voucher em terra
 
-O sistema também abre em terra, falando direto com a nuvem. Para isso a pasta `public` precisa estar publicada num endereço de internet (por exemplo GitHub Pages, Netlify ou Cloudflare Pages). Abra esse endereço, entre com o **seu e‑mail e senha** do Supabase e lance o voucher. Ele desce para o barco assim que a Starlink tiver sinal.
+O sistema também abre em terra, falando direto com a nuvem, pelo **GitHub Pages**. Depois de publicado, o endereço é:
+
+`https://luismiguelcardosob-stack.github.io/sistema-escuna/`
+
+Entre com o **seu e‑mail e senha** do Supabase. O que você lançar ali (um voucher, por exemplo) desce para o barco assim que a Starlink tiver sinal.
+
+Para publicar (uma vez só), no GitHub, dentro do repositório:
+1. **Settings → General → Danger Zone → Change visibility → Make public.** O repositório só tem código: seus dados ficam no Supabase, e as senhas e o `config.json` nunca vão para o GitHub.
+2. **Settings → Pages → Build and deployment → Source: Deploy from a branch**, escolha a branch **main**, a pasta **/docs**, e clique em **Save**.
+3. Espere 1 a 2 minutos e abra o endereço acima.
 
 ### Onde ficam os backups
 
@@ -108,7 +117,7 @@ O sistema também abre em terra, falando direto com a nuvem. Para isso a pasta `
 ## 5. Atualizar o sistema quando ele mudar no Claude
 
 1. Baixe o HTML novo do artefato.
-2. Rode `node ferramentas/importar-artefato.js artefato.html`. O `public/index.html` é refeito.
+2. Rode `node ferramentas/importar-artefato.js artefato.html`. O `docs/index.html` é refeito.
 3. Envie para o GitHub e copie a pasta para o notebook. **Não apague** a pasta `dados` nem o `config.json`.
 
 ## O que funciona diferente do Claude

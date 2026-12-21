@@ -29,7 +29,7 @@ const { criarContas } = require("./lib/contas");
 
 const VERSAO = "1.0.0";
 const RAIZ = __dirname;
-const PUBLICO = path.join(RAIZ, "public");
+const PUBLICO = path.join(RAIZ, "docs");
 const DADOS = path.join(RAIZ, "dados");
 const ARQUIVOS = path.join(DADOS, "arquivos");
 const BACKUPS = path.join(DADOS, "backups");

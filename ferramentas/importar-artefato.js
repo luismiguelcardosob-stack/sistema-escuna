@@ -3,12 +3,12 @@
 // Uso:  node ferramentas/importar-artefato.js caminho/do/artefato.html
 //
 // Quando o sistema for melhorado no Claude, baixe o HTML novo do artefato e
-// rode este comando de novo: ele refaz o public/index.html.
+// rode este comando de novo: ele refaz o docs/index.html.
 //
 // O que ele muda:
 //  - carrega o claude-local.js antes de tudo (banco local, login, fotos…);
 //  - troca as fontes do Google por cópias locais;
-//  - troca as bibliotecas de PDF (internet) por cópias locais em public/vendor.
+//  - troca as bibliotecas de PDF (internet) por cópias locais em docs/vendor.
 
 "use strict";
 const fs = require("fs");
@@ -46,6 +46,6 @@ const cabeca = `<head>
 if (!/<head>/i.test(html)) throw new Error("O artefato não tem <head>");
 html = html.replace(/<head>/i, cabeca);
 
-const destino = path.join(__dirname, "..", "public", "index.html");
+const destino = path.join(__dirname, "..", "docs", "index.html");
 fs.writeFileSync(destino, html);
 console.log(`Pronto: ${destino} (${antes} → ${html.length} bytes)`);
