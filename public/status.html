@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Situação do sistema da escuna</title>
+<link rel="stylesheet" href="vendor/fonts.css">
+<style>
+  body{margin:0;font:16px/1.5 "Plus Jakarta Sans",system-ui,sans-serif;background:#f3f6fa;color:#0f172a}
+  main{max-width:640px;margin:0 auto;padding:24px 16px 60px}
+  h1{font-size:26px;letter-spacing:-.02em;margin:0 0 4px}
+  p.sub{margin:0 0 20px;color:#64748b}
+  .card{background:#fff;border:1px solid #e6eaf0;border-radius:16px;padding:16px;margin-bottom:12px}
+  .l{display:flex;justify-content:space-between;gap:12px;padding:6px 0;border-bottom:1px solid #eef1f5}
+  .l:last-child{border-bottom:0}
+  .l span:first-child{color:#64748b}
+  .ok{color:#0f9f6e;font-weight:700}.ruim{color:#e5432a;font-weight:700}
+  button,a.bt{font:700 15px inherit;border:0;border-radius:12px;padding:12px 16px;background:#1550b8;color:#fff;cursor:pointer;text-decoration:none;display:inline-block}
+  a.alt{background:#e6eaf0;color:#0f172a}
+</style>
+</head>
+<body>
+<main>
+  <h1>Situação do sistema</h1>
+  <p class="sub">Atualiza sozinho a cada 5 segundos.</p>
+  <div class="card" id="nuvem">Carregando…</div>
+  <div class="card" id="backup"></div>
+  <div class="card" id="geral"></div>
+  <p><a class="bt alt" href="./">Voltar ao sistema</a> <button id="bk" hidden>Fazer backup agora</button></p>
+</main>
+<script>
+const $ = s => document.querySelector(s);
+const ap = (() => { try { return JSON.parse(localStorage.getItem("escuna_aparelho") || "null"); } catch (e) { return null; } })();
+const quando = iso => iso ? new Date(iso).toLocaleString("pt-BR") : "nunca";
+const l = (a, b) => `<div class="l"><span>${a}</span><span>${b}</span></div>`;
+async function atualizar() {
+  try {
+    const s = await (await fetch("/api/status", { cache: "no-store" })).json();
+    const n = s.nuvem;
+    $("#nuvem").innerHTML = `<b>Nuvem (internet / Starlink)</b>` + (n.configurada
+      ? l("Situação", n.conectada ? '<span class="ok">Conectada</span>' : '<span class="ruim">Sem internet agora</span>')
+        + l("Última sincronização", quando(n.ultimaSincronizacao))
+        + l("Mudanças esperando para subir", n.pendentes)
+        + l("Fotos esperando para subir", n.arquivosPendentes)
+        + l("Backups esperando para subir", n.backupsPendentes)
+        + (n.ultimoErro ? l("Último problema", n.ultimoErro) : "")
+      : l("Situação", '<span class="ruim">Não configurada</span>') + `<p>O sistema funciona normalmente no barco, mas não manda backup para casa nem recebe vouchers de terra. Veja o LEIA-ME.</p>`);
+    $("#backup").innerHTML = `<b>Backup automático</b>` + l("Último backup", s.ultimoBackup ? quando(s.ultimoBackup.em) : "ainda não (o 1º sai 1 minuto depois de ligar)")
+      + l("Onde fica no notebook", "dados/backups");
+    $("#geral").innerHTML = `<b>Barco</b>` + l("Aparelhos conectados agora", s.aparelhosConectados) + l("Ligado desde", quando(s.ligadoDesde)) + l("Versão", s.versao);
+  } catch (e) {
+    $("#nuvem").innerHTML = '<span class="ruim">Não consegui falar com o notebook do barco.</span>';
+  }
+}
+if (ap && ap.dono) {
+  $("#bk").hidden = false;
+  $("#bk").onclick = async () => {
+    const r = await fetch("/api/backup-agora", { method: "POST", headers: { "x-escuna-aparelho": ap.id, "x-escuna-token": ap.token } });
+    alert(r.ok ? "Backup feito. Ele sobe para a nuvem assim que houver internet." : "Não consegui fazer o backup.");
+    atualizar();
+  };
+}
+atualizar(); setInterval(atualizar, 5000);
+</script>
+</body>
+</html>

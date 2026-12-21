@@ -1,0 +1,115 @@
+# Sistema da escuna — versão offline
+
+É o mesmo "Sistema da escuna" que você usa no Claude, com as mesmas telas, preparado para:
+
+- **funcionar no barco sem internet nenhuma**. Os celulares entram no Wi‑Fi do barco, e tudo o que um lança aparece na hora nos outros (caixa, bar, cozinha);
+- **mandar tudo para a nuvem quando a Starlink tiver sinal**. O backup completo sai de 30 em 30 minutos, e as mudanças sobem em poucos segundos;
+- **receber no barco os vouchers lançados em terra**: você lança de casa, e eles descem para o barco assim que houver sinal.
+
+```
+NO BARCO (funciona sem internet)            EM TERRA
+┌─────────────────────────────┐            ┌─────────────────────────┐
+│ Notebook (este sistema)     │  Starlink  │ Nuvem (Supabase)        │
+│  - banco de dados local     │◄──────────►│  - cópia de tudo        │
+│  - backup a cada 30 min     │ quando há  │  - backups              │
+│ Celulares no Wi‑Fi do barco │   sinal    │ Site para usar de casa  │
+└─────────────────────────────┘            └─────────────────────────┘
+```
+
+Se faltar sinal, nada se perde. As mudanças ficam guardadas e sobem sozinhas quando a conexão voltar. Se o barco e a terra mexerem na mesma comanda ao mesmo tempo, cada campo fica com a mudança mais recente, sem que uma apague a outra.
+
+---
+
+## 1. Instalar no notebook do barco (uma vez só)
+
+1. Instale o **Node.js**: entre em https://nodejs.org, clique no botão **LTS** e instale com "Avançar" em tudo.
+2. Baixe este projeto do GitHub (botão verde **Code → Download ZIP**) e descompacte numa pasta fixa, por exemplo `C:\Escuna`.
+3. Abra a pasta do projeto e dê dois cliques em **`iniciar.bat`**.
+   - Se o Windows perguntar sobre o firewall, marque **Redes privadas** e clique em **Permitir**.
+   - A janela mostra o endereço para os celulares (ex.: `http://192.168.1.20:3000`) e o **PIN do administrador**. Anote os dois.
+4. Para o sistema ligar sozinho com o notebook, dê dois cliques em **`ligar-junto-com-o-windows.bat`**.
+5. **Não deixe o notebook dormir**: Configurações do Windows → Sistema → Energia → "Quando conectado, suspender após" → **Nunca**.
+
+> **Não feche a janela preta** enquanto o barco estiver operando. Se ela fechar sem querer, o `iniciar.bat` liga o sistema de novo sozinho.
+
+## 2. Primeiro acesso
+
+1. No notebook, abra `http://localhost:3000`.
+2. Digite seu nome e o **PIN do administrador** que apareceu na janela. Você entra como dono.
+3. Nos celulares da equipe (conectados ao **Wi‑Fi do barco**), abram o endereço que aparece na janela, por exemplo `http://192.168.1.20:3000`.
+   - Cada pessoa digita o nome e toca em **Pedir acesso**.
+   - Você libera a função de cada uma em **Configurações → Acessos**.
+   - Dica: no celular, use "Adicionar à tela inicial" para virar um ícone.
+
+> Segurança: use um Wi‑Fi **só da equipe**, com senha, separado do Wi‑Fi dos passageiros. Mesmo assim, ninguém mexe em nada sem você liberar.
+
+## 3. Trazer os dados que já estão no Claude
+
+1. No sistema aberto **no Claude** (entrando como dono), vá em **Configurações → Segurança → Cópia de segurança** e use **Baixar cópia dos dados**. Vem um arquivo `backup-escunas-AAAA-MM-DD.json`.
+2. Copie esse arquivo para o notebook.
+3. **Feche** a janela do sistema.
+4. Abra o "Prompt de Comando" na pasta do projeto e rode:
+   ```
+   node ferramentas/importar-dados.js C:\caminho\backup-escunas-AAAA-MM-DD.json
+   ```
+5. Ligue de novo com `iniciar.bat`.
+6. **Cadastre as senhas de novo** em Configurações → Segurança. Por segurança, a cópia do Claude não traz as senhas, e o sistema volta para as senhas padrão até você trocar.
+
+Fotos de comprovantes e vouchers antigos ficam no Claude. A cópia traz só os dados.
+
+## 4. Ligar a nuvem (backup em casa e vouchers de terra)
+
+Use o projeto do Supabase que você já tem.
+
+1. Entre em https://supabase.com → seu projeto → **SQL Editor** → **New query**.
+2. Cole todo o conteúdo do arquivo **`supabase.sql`** (desta pasta) e clique em **Run**.
+3. Vá em **Authentication → Users → Add user → Create new user** e crie dois usuários:
+   - `barco@...`, o usuário do notebook, com uma senha forte;
+   - o seu e‑mail, para usar em casa.
+4. Volte ao **SQL Editor** e rode, trocando pelos seus e‑mails:
+   ```sql
+   select escuna_liberar('barco@...', 'Notebook do barco', false);
+   select escuna_liberar('seu@email.com', 'Seu nome', true);
+   ```
+5. No notebook, feche o sistema, abra o arquivo **`config.json`** (no Bloco de Notas) e preencha:
+   ```json
+   "nuvem": {
+     "url": "https://SEU-PROJETO.supabase.co",
+     "chavePublica": "sb_publishable_...",
+     "email": "barco@...",
+     "senha": "a senha forte do usuário do barco"
+   }
+   ```
+   A URL e a chave pública ficam no Supabase, em **Project Settings → API**. **Nunca** use a chave `service_role` / `secret`.
+6. Ligue o sistema. Em `http://localhost:3000/status.html` você vê se a nuvem conectou, quantas mudanças faltam subir e quando saiu o último backup.
+
+### Usar de casa / lançar voucher em terra
+
+O sistema também abre em terra, falando direto com a nuvem. Para isso a pasta `public` precisa estar publicada num endereço de internet (por exemplo GitHub Pages, Netlify ou Cloudflare Pages). Abra esse endereço, entre com o **seu e‑mail e senha** do Supabase e lance o voucher. Ele desce para o barco assim que a Starlink tiver sinal.
+
+### Onde ficam os backups
+
+- **No notebook**: pasta `dados/backups`. Ficam todos os dos últimos 3 dias e um por dia nos últimos 90 dias.
+- **Na nuvem**: Supabase → **Storage → escuna → backups**.
+- Para restaurar um backup: feche o sistema e rode `node ferramentas/importar-dados.js dados/backups/ARQUIVO.json`.
+
+## 5. Atualizar o sistema quando ele mudar no Claude
+
+1. Baixe o HTML novo do artefato.
+2. Rode `node ferramentas/importar-artefato.js artefato.html`. O `public/index.html` é refeito.
+3. Envie para o GitHub e copie a pasta para o notebook. **Não apague** a pasta `dados` nem o `config.json`.
+
+## O que funciona diferente do Claude
+
+| No Claude | Aqui |
+|---|---|
+| Login pela conta do Claude | No barco: nome + liberação do administrador. Em terra: e‑mail e senha do Supabase |
+| Leitura automática de voucher por foto (IA) | Não existe offline. O sistema pede para digitar os dados do voucher (a foto continua sendo guardada) |
+| Precisa de internet | Funciona sem internet no barco |
+
+## Problemas comuns
+
+- **Celular não abre o endereço**: ele está no mesmo Wi‑Fi do notebook? O notebook está ligado com a janela preta aberta? Se o endereço mudou (o roteador trocou o IP), olhe o novo na janela preta.
+- **Faixa vermelha "Sem notebook" no celular**: o celular perdeu o Wi‑Fi. Pode continuar lançando: fica guardado no aparelho e sobe sozinho quando voltar.
+- **status.html mostra "Sem internet"**: a Starlink está sem sinal ou desligada. O barco funciona normal, e tudo sobe quando o sinal voltar.
+- **Esqueci o PIN do administrador**: abra o `config.json` no Bloco de Notas e veja (ou troque) o `pinAdmin`.

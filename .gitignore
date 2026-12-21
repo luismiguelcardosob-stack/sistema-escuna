@@ -1,0 +1,4 @@
+# Dados do barco (clientes, valores, fotos, backups) NUNCA vão para o GitHub.
+dados/
+# Senha da nuvem e PIN do administrador.
+config.json
