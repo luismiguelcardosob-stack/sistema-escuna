@@ -25,6 +25,7 @@ const crypto = require("crypto");
 const { abrir } = require("./lib/store");
 const { criarNuvem } = require("./lib/nuvem");
 const { criarBackup } = require("./lib/backup");
+const { criarContas } = require("./lib/contas");
 
 const VERSAO = "1.0.0";
 const RAIZ = __dirname;
@@ -47,13 +48,14 @@ function lerConfig() {
       nuvem: { url: "", chavePublica: "", email: "", senha: "" },
     };
     fs.writeFileSync(CFG_PATH, JSON.stringify(cfg, null, 2));
-    log("Criei o arquivo config.json. Seu PIN de administrador é: " + cfg.pinAdmin);
+    log("Criei o arquivo config.json.");
   }
   return JSON.parse(fs.readFileSync(CFG_PATH, "utf8"));
 }
 const cfg = lerConfig();
 
 const store = abrir(DADOS);
+const contas = criarContas(store.db);
 
 // ---------- tempo real (aparelhos conectados) ----------
 const ouvintes = new Set();
@@ -73,20 +75,21 @@ const backup = criarBackup({
   aoCriar: () => nuvem.cutucar(),
 });
 
-// ---------- aparelhos e permissões ----------
+// ---------- contas e permissões ----------
 const PAPEIS_OK = new Set(["gerente", "caixa", "funcionario", "cozinha", "bar", "vendedor", "admin"]);
-const pegaAparelho = store.db.prepare("SELECT id, nome, token, dono FROM aparelhos WHERE id = ?");
 
-function aparelhoDe(req, url) {
+function tokenDe(req, url) {
   // O canal de tempo real (EventSource) não manda cabeçalhos: aceita pela URL.
-  const tk = req.headers["x-escuna-token"] || url.searchParams.get("t") || "";
-  const id = req.headers["x-escuna-aparelho"] || url.searchParams.get("a") || "";
-  if (!tk || !id) return null;
-  const a = pegaAparelho.get(String(id));
-  if (!a || a.token.length !== String(tk).length) return null;
-  if (!crypto.timingSafeEqual(Buffer.from(a.token), Buffer.from(String(tk)))) return null;
-  return { id: a.id, nome: a.nome, dono: a.dono === 1 };
+  return String(req.headers["x-escuna-token"] || url.searchParams.get("t") || "");
 }
+function aparelhoDe(req, url) {
+  const c = contas.sessao(tokenDe(req, url));
+  if (!c) return null;
+  const id = String(req.headers["x-escuna-aparelho"] || url.searchParams.get("a") || "");
+  if (id !== c.id) return null;
+  return { id: c.id, nome: c.nome, email: c.email, dono: c.dono };
+}
+function ipDe(req) { return String(req.socket.remoteAddress || "?"); }
 
 function aprovado(ap) {
   if (!ap) return false;
@@ -169,25 +172,14 @@ async function rotear(req, res) {
     });
   }
 
-  if (p === "/api/entrar" && req.method === "POST") {
+  if ((p === "/api/entrar" || p === "/api/registrar") && req.method === "POST") {
     const b = await lerJson(req);
-    const nome = String(b.nome || "").trim().slice(0, 60);
-    if (!nome) return json(res, 400, { erro: "Digite seu nome" });
-    const pinOk = b.pin != null && String(b.pin).trim() !== "" && String(b.pin).trim() === String(cfg.pinAdmin);
-    if (b.pin != null && String(b.pin).trim() !== "" && !pinOk) return json(res, 403, { erro: "PIN de administrador errado" });
-    let ap = b.id ? pegaAparelho.get(String(b.id)) : null;
-    if (ap && ap.token !== b.token) ap = null;
-    if (ap) {
-      store.db.prepare("UPDATE aparelhos SET nome = ?, dono = MAX(dono, ?) WHERE id = ?").run(nome, pinOk ? 1 : 0, ap.id);
-    } else {
-      ap = { id: novoId(), token: novoId(40) };
-      store.db.prepare("INSERT INTO aparelhos(id, nome, token, dono, criado) VALUES(?, ?, ?, ?, ?)").run(ap.id, nome, ap.token, pinOk ? 1 : 0, Date.now());
-    }
-    const final = pegaAparelho.get(ap.id);
-    const cols = store.aplicarLote([{ col: "_dispositivos", id: final.id, tipo: "set", dados: { nome, ts: Date.now() } }]);
+    const ctx = { ip: ipDe(req), pinAdmin: cfg.pinAdmin };
+    const r = p === "/api/registrar" ? contas.registrar(b, ctx) : contas.entrar(b, ctx);
+    const cols = store.aplicarLote([{ col: "_dispositivos", id: r.id, tipo: "set", dados: { nome: r.nome, ts: Date.now() } }]);
     avisar(cols); nuvem.cutucar();
-    log(`Aparelho entrou: ${nome}${final.dono ? " (administrador)" : ""}`);
-    return json(res, 200, { id: final.id, token: final.token, nome: final.nome, dono: final.dono === 1 });
+    log(`${p === "/api/registrar" ? "Conta criada" : "Entrou"}: ${r.nome} <${r.email}>${r.dono ? " (administrador)" : ""}`);
+    return json(res, 200, r);
   }
 
   if (p.startsWith("/_blob/") && req.method === "GET") {
@@ -214,7 +206,15 @@ async function rotear(req, res) {
   const ap = aparelhoDe(req, url);
   if (!ap) return json(res, 401, { erro: "Aparelho não identificado" });
 
-  if (p === "/api/eu") return json(res, 200, { id: ap.id, nome: ap.nome, dono: ap.dono });
+  if (p === "/api/eu") return json(res, 200, { id: ap.id, nome: ap.nome, email: ap.email, dono: ap.dono });
+
+  if (p === "/api/sair" && req.method === "POST") { contas.sair(tokenDe(req, url)); return json(res, 200, { ok: true }); }
+
+  if (p === "/api/trocar-senha" && req.method === "POST") {
+    const b = await lerJson(req);
+    contas.trocarSenha(ap.id, b, { ip: ipDe(req) });
+    return json(res, 200, { ok: true });
+  }
 
   if (p === "/api/eventos") {
     res.writeHead(200, { "Content-Type": "text/event-stream", "Cache-Control": "no-store", Connection: "keep-alive", "X-Accel-Buffering": "no" });
@@ -274,6 +274,9 @@ async function rotear(req, res) {
 
 const inicio = new Date().toISOString();
 const servidor = http.createServer((req, res) => {
+  res.setHeader("X-Content-Type-Options", "nosniff");
+  res.setHeader("X-Frame-Options", "SAMEORIGIN");
+  res.setHeader("Referrer-Policy", "same-origin");
   rotear(req, res).catch(e => {
     const st = e.status || 500;
     if (st >= 500) log("Erro: " + (e.stack || e.message));
@@ -302,14 +305,20 @@ servidor.listen(Number(cfg.porta) || 3000, "0.0.0.0", () => {
   for (const ip of ips) console.log("  Nos celulares:   http://" + ip + ":" + porta);
   console.log("  (ou, se funcionar no celular: http://" + os.hostname().toLowerCase() + ".local:" + porta + ")");
   console.log("");
-  console.log("  PIN do administrador: " + cfg.pinAdmin + "  (troque em config.json)");
+  if (contas.total() === 0) {
+    console.log("  PRIMEIRO ACESSO: abra o endereço acima, toque em \"Criar conta\" e,");
+    console.log("  no campo PIN do administrador, digite: " + cfg.pinAdmin);
+    console.log("  (assim a sua conta vira a do dono. O PIN só serve para isso.)");
+  } else {
+    console.log("  PIN para criar outra conta de dono: " + cfg.pinAdmin + "  (está em config.json)");
+  }
   console.log("  Situação da nuvem e backups: http://localhost:" + porta + "/status.html");
   console.log("  NÃO feche esta janela enquanto o sistema estiver em uso.");
   console.log("==============================================================");
   console.log("");
   nuvem.iniciar();
   backup.iniciar();
-  setInterval(() => store.limparOpsAntigas(), 6 * 3600 * 1000);
+  setInterval(() => { store.limparOpsAntigas(); contas.limpar(); }, 6 * 3600 * 1000);
 });
 
 function desligar() {

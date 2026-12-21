@@ -32,16 +32,28 @@ Se faltar sinal, nada se perde. As mudanças ficam guardadas e sobem sozinhas qu
 
 > **Não feche a janela preta** enquanto o barco estiver operando. Se ela fechar sem querer, o `iniciar.bat` liga o sistema de novo sozinho.
 
-## 2. Primeiro acesso
+## 2. Contas: cada pessoa com o seu e‑mail e a sua senha
 
-1. No notebook, abra `http://localhost:3000`.
-2. Digite seu nome e o **PIN do administrador** que apareceu na janela. Você entra como dono.
-3. Nos celulares da equipe (conectados ao **Wi‑Fi do barco**), abram o endereço que aparece na janela, por exemplo `http://192.168.1.20:3000`.
-   - Cada pessoa digita o nome e toca em **Pedir acesso**.
-   - Você libera a função de cada uma em **Configurações → Acessos**.
-   - Dica: no celular, use "Adicionar à tela inicial" para virar um ícone.
+Ninguém usa conta dos outros. Cada pessoa tem e‑mail e senha próprios, e o sistema registra quem fez cada coisa (na Auditoria).
 
-> Segurança: use um Wi‑Fi **só da equipe**, com senha, separado do Wi‑Fi dos passageiros. Mesmo assim, ninguém mexe em nada sem você liberar.
+**Você (dono), na primeira vez:**
+1. No notebook, abra `http://localhost:3000` e toque em **Criar conta**.
+2. Preencha nome, e‑mail e senha (mínimo 8 caracteres).
+3. No campo **PIN do administrador**, digite o PIN que apareceu na janela preta (também está no `config.json`). É isso que faz a sua conta ser a do **dono**. O PIN só serve para isso.
+
+**Cada funcionário:**
+1. Conecta o celular no **Wi‑Fi do barco** e abre o endereço que aparece na janela preta, por exemplo `http://192.168.1.20:3000`.
+2. Toca em **Criar conta** e preenche nome, e‑mail e senha (sem PIN).
+3. Você libera a função dele em **Configurações → Acessos** (caixa, bar, cozinha…). Até lá ele não vê nenhum dado.
+4. Depois disso, é só **Entrar** com e‑mail e senha. A mesma conta funciona em qualquer celular.
+
+**Segurança embutida:**
+- as senhas ficam guardadas só como código embaralhado (scrypt), nunca em texto;
+- 5 senhas erradas seguidas bloqueiam a tentativa por 15 minutos;
+- cada pessoa pode trocar a própria senha no menu da bolinha de situação (canto da tela) → **Trocar minha senha**;
+- **esqueceu a senha?** Feche o sistema e rode `node ferramentas/redefinir-senha.js email@da.pessoa.com NovaSenha123`.
+
+> Use um Wi‑Fi **só da equipe**, com senha, separado do Wi‑Fi dos passageiros.
 
 ## 3. Trazer os dados que já estão no Claude
 
@@ -103,7 +115,7 @@ O sistema também abre em terra, falando direto com a nuvem. Para isso a pasta `
 
 | No Claude | Aqui |
 |---|---|
-| Login pela conta do Claude | No barco: nome + liberação do administrador. Em terra: e‑mail e senha do Supabase |
+| Login pela conta do Claude | No barco: e‑mail e senha de cada pessoa + liberação do dono. Em terra: e‑mail e senha do Supabase |
 | Leitura automática de voucher por foto (IA) | Não existe offline. O sistema pede para digitar os dados do voucher (a foto continua sendo guardada) |
 | Precisa de internet | Funciona sem internet no barco |
 
@@ -113,3 +125,5 @@ O sistema também abre em terra, falando direto com a nuvem. Para isso a pasta `
 - **Faixa vermelha "Sem notebook" no celular**: o celular perdeu o Wi‑Fi. Pode continuar lançando: fica guardado no aparelho e sobe sozinho quando voltar.
 - **status.html mostra "Sem internet"**: a Starlink está sem sinal ou desligada. O barco funciona normal, e tudo sobe quando o sinal voltar.
 - **Esqueci o PIN do administrador**: abra o `config.json` no Bloco de Notas e veja (ou troque) o `pinAdmin`.
+- **Esqueci a minha senha**: veja "Contas" acima (`redefinir-senha.js`).
+- **Rodar os testes automáticos** (para quem for mexer no código): `node --test`.

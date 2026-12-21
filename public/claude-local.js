@@ -171,8 +171,11 @@
     }
     return {
       modo: "barco",
-      async entrar({ nome, pin }) {
-        const r = await fetch("/api/entrar", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ nome, pin, id: ap && ap.id, token: ap && ap.token }) });
+      async entrar({ modo, nome, email, senha, pin }) {
+        let r;
+        try {
+          r = await comTempo(fetch(modo === "criar" ? "/api/registrar" : "/api/entrar", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ nome, email, senha, pin }) }), 15000);
+        } catch (e) { throw new Error("Não consegui falar com o notebook do barco. Confira se você está no Wi-Fi do barco."); }
         const d = await r.json().catch(() => ({}));
         if (!r.ok) throw new Error(d.erro || "Não consegui entrar");
         ap = d; ls.set("escuna_aparelho", ap);
@@ -188,7 +191,8 @@
         } catch (e) { /* sem conexão agora: usa o que está guardado no aparelho */ }
         return { id: ap.id, name: ap.nome, isOwner: Boolean(ap.dono) };
       },
-      sair() { ap = null; ls.del("escuna_aparelho"); },
+      sair() { if (ap) fetch("/api/sair", { method: "POST", headers: cab() }).catch(() => {}); ap = null; ls.del("escuna_aparelho"); },
+      trocarSenha: (atual, nova) => post("/api/trocar-senha", { atual, nova }),
       consultar: q => post("/api/consultar", { col: q.col, filtros: q.filtros, ordem: q.ordem, limite: q.limite }).then(d => d.docs),
       lerDoc: (col, id) => post("/api/consultar", { col, id }).then(d => (d.existe ? d.data : null)),
       gravar: ops => post("/api/gravar", { ops: ops.map(o => ({ opId: o.opId, col: o.col, id: o.id, tipo: o.tipo, dados: o.dados })) }),
@@ -653,6 +657,7 @@
   }
 
   /* ================= 8. Tela de entrada e barra de situação ================= */
+  const esc = t => String(t).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
   const ui = (function () {
     let caixa = null, barra = null, resolver = null, pedindo = false;
     const css = `
@@ -661,8 +666,12 @@
       #escLogin h1{margin:0;font-size:24px;letter-spacing:-.02em}#escLogin p{margin:0;color:#64748b;font-size:14px}
       #escLogin label{font-size:13px;font-weight:600;color:#64748b;display:grid;gap:5px}
       #escLogin input{font:16px inherit;padding:12px;border:1px solid #e6eaf0;border-radius:12px;background:#f3f6fa;color:#0f172a}
-      #escLogin button{font:700 16px inherit;border:0;border-radius:12px;padding:13px;background:#1550b8;color:#fff;cursor:pointer}
+      #escLogin button{font:700 16px inherit;border:0;border-radius:12px;padding:13px;background:#1550b8;color:#fff;cursor:pointer}#escLogin button.ok:disabled{opacity:.6}
       #escLogin .err{color:#e5432a;font-size:14px;min-height:1em}
+      #escLogin .abas{display:grid;grid-template-columns:1fr 1fr;gap:4px;background:#f3f6fa;border-radius:12px;padding:4px}
+      #escLogin .abas button{background:transparent;color:#64748b;padding:9px;font-size:14px}
+      #escLogin .abas button.on{background:#fff;color:#0f172a;box-shadow:0 1px 3px rgb(15 23 42/.15)}
+      #escLogin form[data-aba=entrar] .so-criar{display:none}
       #escBarra{position:fixed;left:10px;bottom:calc(10px + env(safe-area-inset-bottom,0px));z-index:9999;font:600 12px "Plus Jakarta Sans",system-ui,sans-serif;background:#0b2447;color:#fff;border-radius:99px;padding:6px 12px;display:flex;gap:8px;align-items:center;box-shadow:0 6px 18px rgb(0 0 0/.25);cursor:pointer;max-width:calc(100vw - 20px)}
       #escBarra i{width:9px;height:9px;border-radius:50%;background:#3ad29f;flex:none}
       #escBarra.off i{background:#ff8a73}#escBarra.off{background:#7a1d10}
@@ -675,32 +684,39 @@
       estilo();
       if (caixa) caixa.remove();
       caixa = document.createElement("div"); caixa.id = "escLogin";
+      const aba = ls.get("escuna_aba", "entrar") === "criar" && modo === "barco" ? "criar" : "entrar";
       caixa.innerHTML = modo === "barco"
-        ? `<form><h1>Sistema da escuna</h1><p>Este aparelho ainda não está identificado. Digite seu nome.</p>
-           <label>Seu nome<input name="nome" autocomplete="name" required maxlength="60"></label>
-           <label>PIN do administrador <small>(só o dono preenche)</small><input name="pin" inputmode="numeric" autocomplete="off"></label>
-           <div class="err">${msg || ""}</div><button>Entrar</button>
-           <p>Depois de entrar, o administrador libera a sua função (caixa, bar, cozinha…).</p></form>`
+        ? `<form data-aba="${aba}"><h1>Sistema da escuna</h1>
+           <div class="abas"><button type="button" data-aba="entrar" class="${aba === "entrar" ? "on" : ""}">Entrar</button><button type="button" data-aba="criar" class="${aba === "criar" ? "on" : ""}">Criar conta</button></div>
+           <label class="so-criar">Seu nome<input name="nome" autocomplete="name" maxlength="60"></label>
+           <label>E-mail<input name="email" type="email" autocomplete="username" required></label>
+           <label>Senha <small class="so-criar">(mínimo 8 caracteres)</small><input name="senha" type="password" autocomplete="${aba === "criar" ? "new-password" : "current-password"}" required minlength="${aba === "criar" ? 8 : 1}"></label>
+           <label class="so-criar">PIN do administrador <small>(só o dono preenche)</small><input name="pin" inputmode="numeric" autocomplete="off"></label>
+           <div class="err">${msg || ""}</div><button class="ok">${aba === "criar" ? "Criar conta" : "Entrar"}</button>
+           <p class="so-criar">Depois de criar a conta, o administrador libera a sua função (caixa, bar, cozinha…).</p></form>`
         : `<form><h1>Sistema da escuna</h1><p>Acesso pela internet (em terra).</p>
            <label>E-mail<input name="email" type="email" autocomplete="username" required></label>
            <label>Senha<input name="senha" type="password" autocomplete="current-password" required></label>
-           <div class="err">${msg || ""}</div><button>Entrar</button></form>`;
+           <div class="err">${msg || ""}</div><button class="ok">Entrar</button></form>`;
       document.body.appendChild(caixa);
       const f = caixa.querySelector("form");
       const ant = ls.get("escuna_aparelho", null);
-      if (ant && f.nome) f.nome.value = ant.nome || "";
+      if (ant && ant.email && f.email) f.email.value = ant.email;
+      f.querySelectorAll(".abas button").forEach(b => { b.onclick = () => { ls.set("escuna_aba", b.dataset.aba); formulario(modo, ""); }; });
       f.onsubmit = async ev => {
         ev.preventDefault();
-        const err = f.querySelector(".err"), bt = f.querySelector("button");
+        const err = f.querySelector(".err"), bt = f.querySelector("button.ok");
         bt.disabled = true; err.textContent = "";
         try {
-          const r = modo === "barco" ? await T.entrar({ nome: f.nome.value.trim(), pin: f.pin.value.trim() }) : await T.entrar({ email: f.email.value.trim(), senha: f.senha.value });
+          const r = modo === "barco"
+            ? await T.entrar({ modo: aba, nome: f.nome.value.trim(), email: f.email.value.trim(), senha: f.senha.value, pin: f.pin.value.trim() })
+            : await T.entrar({ email: f.email.value.trim(), senha: f.senha.value });
           caixa.remove(); caixa = null;
           if (resolver) { const ok = resolver; resolver = null; ok(r); }
           else location.reload();
         } catch (e) { err.textContent = e.message || "Não consegui entrar"; bt.disabled = false; }
       };
-      setTimeout(() => (f.nome || f.email).focus(), 50);
+      setTimeout(() => (aba === "criar" && f.nome ? f.nome : f.email).focus(), 50);
     }
 
     function barraSituacao() {
@@ -724,13 +740,19 @@
       const ant = document.getElementById("escMenu");
       if (ant) { ant.remove(); return; }
       const m = document.createElement("div"); m.id = "escMenu";
-      m.innerHTML = `<b>${(eu && eu.name) || ""}</b><small>${T.modo === "barco" ? "Conectado ao notebook do barco" : "Conectado pela internet"}</small>
+      m.innerHTML = `<b>${esc((eu && eu.name) || "")}</b><small>${T.modo === "barco" ? "Conectado ao notebook do barco" : "Conectado pela internet"}</small>
         <small>${fila.length ? fila.length + " lançamento(s) esperando envio" : "Tudo enviado"}</small>
         ${T.modo === "barco" ? '<button data-x="status">Situação da nuvem e backups</button>' : ""}
-        <button data-x="trocar">${T.modo === "barco" ? "Trocar de usuário neste aparelho" : "Sair"}</button>`;
+        ${T.modo === "barco" ? '<button data-x="senha">Trocar minha senha</button>' : ""}
+        <button data-x="trocar">Sair desta conta</button>`;
       m.onclick = ev => {
         const x = ev.target.dataset.x;
         if (x === "status") location.href = "status.html";
+        if (x === "senha") {
+          const atual = prompt("Senha atual:"); if (!atual) return;
+          const nova = prompt("Nova senha (mínimo 8 caracteres):"); if (!nova) return;
+          T.trocarSenha(atual, nova).then(() => alert("Senha trocada.")).catch(e => alert(e.message || "Não consegui trocar a senha."));
+        }
         if (x === "trocar") {
           if (fila.length && !confirm("Ainda há lançamentos não enviados neste aparelho. Eles serão enviados quando a conexão voltar. Trocar mesmo assim?")) return;
           T.sair(); location.reload();
