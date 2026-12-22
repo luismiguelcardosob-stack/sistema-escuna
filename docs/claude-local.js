@@ -805,3 +805,71 @@
     },
   };
 })();
+
+// Atualização automática: quando sai uma versão nova, a tela se recarrega sozinha
+// no mesmo link. Nunca no meio de um lançamento, e nunca sem conexão.
+(function () {
+  "use strict";
+  const T = window.__escTempo || { cada: 60000, parado: 30000 };
+  const CHAVE = "escuna_tela";
+  let base = null, vendo = false, toque = Date.now(), comanda = null;
+  // O programa da tela não expõe o estado dele: olhamos o que está desenhado.
+  addEventListener("click", e => { const c = e.target.closest && e.target.closest('[data-act="abrir"]'); if (c) comanda = c.dataset.id; }, true);
+  ["pointerdown", "keydown", "input", "scroll"].forEach(e => addEventListener(e, () => { toque = Date.now(); }, true));
+
+  async function versao() {
+    const partes = await Promise.all([location.pathname, "claude-local.js"].map(async u => {
+      const r = await fetch(u, { cache: "no-cache" });
+      if (!r.ok) throw new Error(r.status);
+      return r.text();
+    }));
+    return partes.join("\n");
+  }
+  const visivel = el => el && !el.hidden && el.getClientRects().length > 0;
+  function ocupado() {
+    if (Date.now() - toque < T.parado) return true;
+    const f = document.activeElement;
+    if (f && /^(INPUT|SELECT|TEXTAREA)$/.test(f.tagName)) return true;
+    if (["#senhaBox", "#motivoBox", ".fmodal", "#escLogin", "#viewer",
+      // formulário de voucher ou de edição de comanda aberto
+      '[data-act="fecres"]', '[data-act="canc"]'].some(s => visivel(document.querySelector(s)))) return true;
+    // algo digitado e ainda não salvo
+    return [...document.querySelectorAll("input,textarea")].some(i =>
+      !/^(checkbox|radio|date|file|button|submit|hidden)$/.test(i.type) && i.value !== i.defaultValue && visivel(i));
+  }
+  async function conferir() {
+    if (vendo || document.hidden) return;
+    vendo = true;
+    try {
+      const v = await versao();
+      if (base === null) base = v;
+      if (v !== base && !ocupado()) {
+        const aba = document.querySelector("#tabs button.on");
+        const dentro = visivel(document.querySelector('[data-act="fechar"]'));
+        try { sessionStorage.setItem(CHAVE, JSON.stringify({ tab: aba && aba.dataset.tab, comanda: dentro ? comanda : null })); } catch (e) {}
+        location.reload();
+      }
+    } catch (e) { /* sem conexão: tenta de novo depois */ }
+    vendo = false;
+  }
+  // depois de recarregar, volta para a mesma aba e a mesma comanda
+  function voltar() {
+    let t;
+    try { t = JSON.parse(sessionStorage.getItem(CHAVE)); sessionStorage.removeItem(CHAVE); } catch (e) {}
+    if (!t || !t.tab) return;
+    let n = 0, abaOk = false;
+    const i = setInterval(() => {
+      if (++n > 80) return clearInterval(i);
+      if (!abaOk) {
+        const aba = document.querySelector('#tabs [data-tab="' + CSS.escape(t.tab) + '"]');
+        if (!aba) return;
+        aba.click(); abaOk = true;
+      }
+      if (!t.comanda) return clearInterval(i);
+      const c = document.querySelector('[data-act="abrir"][data-id="' + CSS.escape(t.comanda) + '"]');
+      if (c) { c.click(); clearInterval(i); }
+    }, 250);
+  }
+  addEventListener("load", () => { voltar(); conferir(); setInterval(conferir, T.cada); });
+  document.addEventListener("visibilitychange", () => { if (!document.hidden) { toque = 0; conferir(); } });
+})();
