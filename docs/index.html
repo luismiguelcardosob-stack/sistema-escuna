@@ -508,7 +508,7 @@ function cardDia(per){
 async function baixarBackup(){
   const D=await claude.use('downloads');if(!D){toast('Este dispositivo não permite o download de arquivos.');return}
   toast('Consolidando os dados…');const out={};
-  try{for(const c of ['config','cardapio','vendedores','funcionarios','estoque','passageiros','lancamentos','reservas','equipeDia','caixaDia','acertos','apagados','acessos','fechamentos','auditoria','estobs','manutencoes','gastos','checklist']){const sn=await db.collection(c).get();out[c]=sn.docs.filter(x=>!(c==='config'&&x.id==='seg')).map(x=>({id:x.id,...x.data()}))}}catch(e){toast('Não foi possível ler todos os dados. Tente novamente.');return}
+  try{for(const c of ['config','cardapio','vendedores','funcionarios','estoque','passageiros','lancamentos','reservas','equipeDia','caixaDia','acertos','apagados','acessos','fechamentos','auditoria','estobs','manutencoes','gastos','checklist','saldo']){const sn=await db.collection(c).get();out[c]=sn.docs.filter(x=>!(c==='config'&&x.id==='seg')).map(x=>({id:x.id,...x.data()}))}}catch(e){toast('Não foi possível ler todos os dados. Tente novamente.');return}
   const dados={sistema:'Escunas',geradoEm:new Date().toISOString(),observacao:'Fotos de comprovantes e vouchers ficam guardadas à parte no sistema; aqui vão só os dados.',dados:out};
   try{await D.save({filename:'backup-escunas-'+hoje()+'.json',data:new Blob([JSON.stringify(dados)],{type:'application/json'})});audit('backup','Baixou cópia dos dados');toast('Cópia salva')}catch(e){toast(e?.code==='declined'?'Download cancelado':'Não consegui salvar o arquivo.')}}
 function deriva(b){
@@ -1369,6 +1369,23 @@ function textoResumo(d){
 function cardResumo(){const t=textoResumo(S.date);return `<div class="card" data-noprt><h3 style="margin-top:0">Resumo do dia para o gerente</h3><pre style="white-space:pre-wrap;font:inherit;font-size:13px;margin:0 0 10px">${h(t)}</pre><a class="btn" style="display:block;text-align:center" target="_blank" rel="noopener" href="https://wa.me/?text=${encodeURIComponent(t)}">Enviar por WhatsApp</a><button type="button" class="btn alt" style="width:100%;margin-top:8px" data-act="copiaResumo">Copiar texto</button></div>`}
 /* ---------- aviso de senha de fábrica ---------- */
 function avisoSenhas(){if(papel()!=='admin')return '';const n=Object.keys(DEFSEN).filter(k=>!(S.seg&&S.seg.ts&&S.seg.ts[k])).length;return n?`<div class="note" style="margin-bottom:12px"><b>${n} senha(s) ainda são as de fábrica</b>, e elas estão no código público do site. <button type="button" class="btn alt" style="margin-top:6px" data-act="irseg">Trocar agora</button></div>`:''}
+/* ---------- contagem do estoque ----------
+   Nunca regravamos o saldo: cada aparelho guarda só o quanto ELE somou ou tirou de cada item
+   (documento saldo/<item>_<aparelho>). Assim um celular sem Wi-Fi não apaga a baixa dos outros.
+   Saldo = quantidade do item + soma de todos os aparelhos. */
+let contador=null;
+const NS=v=>Number(v)||0; // com sinal: N() transforma negativo em zero
+function meuContador(){if(contador)return contador;try{contador=JSON.parse(localStorage.getItem('escuna_contador'))}catch(e){}
+  if(!contador||!contador.id)contador={id:Date.now().toString(36)+Math.random().toString(36).slice(2,8),t:{}};return contador}
+async function mover(mudancas){const G=[];
+  for(const[estId,v] of Object.entries(mudancas)){if(!NS(v))continue;
+    try{contador=JSON.parse(localStorage.getItem('escuna_contador'))||contador}catch(e){}
+    const c=meuContador(),d=+(NS(c.t[estId])+NS(v)).toFixed(3);c.t[estId]=d;
+    try{localStorage.setItem('escuna_contador',JSON.stringify(c))}catch(e){}
+    G.push(db.doc('saldo/'+estId+'_'+c.id).set({estId,d,ts:Date.now()}))}
+  await Promise.all(G)}
+function somaEstoque(){const t={};(S.saldo||[]).forEach(x=>{t[x.estId]=(t[x.estId]||0)+NS(x.d)});
+  S.est=(S.estBase||[]).map(e=>({...e,qtd:+(N(e.qtd)+(t[e.id]||0)).toFixed(3)}))}
 /* ---------- Manutenção ---------- */
 const MCATS=['Motor','Segurança','Casco e convés','Elétrica e eletrônicos','Cozinha e bar','Outros'];
 const addDias=(d,n)=>{const x=dt(d);x.setDate(x.getDate()+n);return fmt(x)};
@@ -1421,7 +1438,7 @@ function vEstoque0(limp){
   <span class="grow" style="flex-basis:9em"><b>${h(i.nome)}</b>${i.nota?` <span class="tag falta">${h(i.nota)}</span>`:''}<small>em ${h(u)} · mínimo <input data-act="emin" data-id="${h(i.id)}" type="number" min="0" inputmode="decimal" value="${N(i.minimo)||''}" placeholder="0" aria-label="Mínimo" style="width:5.5em;padding:3px 6px;font-size:13px;display:inline-block"></small></span>
   <span style="text-align:right"><span class="num ${low?'neg':''}" style="font-size:20px">${fq(i)}</span>${N(i.qtd)>0?`<small style="display:block;color:var(--mut)">margem 10%: ${fq({...i,qtd:+(N(i.qtd)*0.9).toFixed(3)})} a ${fq({...i,qtd:+(N(i.qtd)*1.1).toFixed(3)})}</small>`:''}</span>
   <div class="pv" style="flex-basis:100%"><input data-eq="${h(i.id)}" type="number" min="0" step="any" inputmode="decimal" placeholder="Quantidade em ${h(u)}" aria-label="Quantidade"><button class="btn alt" style="flex:none;color:var(--ok)" data-act="eent" data-id="${h(i.id)}">+ Entrou</button><button class="btn alt" style="flex:none;color:var(--red)" data-act="esai" data-id="${h(i.id)}">− Saiu</button><button class="btn x" data-act="edel" data-id="${h(i.id)}" aria-label="Remover">✕</button></div>
-  <details class="mais"><summary>mais: observação e porção ▾</summary><div style="margin-top:6px"><input data-eo="${h(i.id)}" placeholder="Observação (opcional): por que entrou ou saiu" aria-label="Observação" autocomplete="off" style="padding:8px 10px;font-size:14px;margin-bottom:6px"><div class="sm" style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">1 porção usa <input data-act="epor" data-id="${h(i.id)}" type="number" min="0" step="any" inputmode="decimal" value="${N(i.porcao)||''}" placeholder="0" aria-label="Quanto uma porção usa" style="width:5.5em;padding:3px 6px;font-size:13px;display:inline-block"> ${h(u)}${N(i.porcao)>0?` <span class="tag ${Math.floor(N(i.qtd)/N(i.porcao))<=0?'falta':'ok'}">dá para fazer ${Math.floor(N(i.qtd)/N(i.porcao))} ${Math.floor(N(i.qtd)/N(i.porcao))===1?'porção':'porções'}</span>`:''}</div></div></details></div>`};
+  <details class="mais"><summary>mais: observação e porção ▾</summary><div style="margin-top:6px"><input data-eo="${h(i.id)}" placeholder="Observação (opcional): por que entrou ou saiu" aria-label="Observação" autocomplete="off" style="padding:8px 10px;font-size:14px;margin-bottom:6px"><div class="sm" style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">1 porção usa <input data-act="epor" data-id="${h(i.id)}" type="number" min="0" step="any" inputmode="decimal" value="${N(i.porcao)||''}" placeholder="0" aria-label="Quanto uma porção usa" style="width:5.5em;padding:3px 6px;font-size:13px;display:inline-block"> ${h(u)}${N(i.porcao)>0?` <span class="tag ${Math.floor(Math.max(0,N(i.qtd))/N(i.porcao))<=0?'falta':'ok'}">dá para fazer ${Math.floor(Math.max(0,N(i.qtd))/N(i.porcao))} ${Math.floor(Math.max(0,N(i.qtd))/N(i.porcao))===1?'porção':'porções'}</span>`:''}</div></div></details></div>`};
   return `<h2>${limp?'Suprimentos gerais':'Alimentos e bebidas'}</h2>
   ${baixo.length?`<div class="note"><b>Comprar:</b> ${baixo.map(i=>h(i.nome)).join(', ')}</div>`:''}
   <div class="est2">${gr.map(g=>{const its=S.est.filter(i=>i.grupo===g);return its.length?`<div class="card"><h3 style="margin-top:0">${g}</h3><div class="eitems">${its.map(row).join('')}</div></div>`:''}).join('')}</div>
@@ -1446,7 +1463,7 @@ async function ingSalvar(t,list,quieto){const A=ingAlvo(t);if(!A.it)return;S.rop
   const lista=list.map(r=>({estId:r.estId||'',qtd:+N(r.qtd).toFixed(3)}));
   if(!quieto)audit('receita','Receita de '+A.it.nome+(A.nome()?' ('+A.nome()+')':'')+': '+(lista.filter(r=>r.estId).map(r=>{const e=S.est.find(x=>x.id===r.estId);return (e?e.nome+' '+fq({...e,qtd:r.qtd}):r.estId)}).join(', ')||'sem ingredientes'));
   await w(()=>db.doc('cardapio/'+A.it.id).update(A.set(lista)),quieto?'':'Receita salva')}
-function podeFazer(i){const L=(i.consumo||[]).filter(r=>r.estId&&N(r.qtd)>0);if(!L.length)return null;return Math.min(...L.map(r=>{const e=S.est.find(x=>x.id===r.estId);return e?Math.floor(N(e.qtd)/N(r.qtd)+1e-9):0}))}
+function podeFazer(i){const L=(i.consumo||[]).filter(r=>r.estId&&N(r.qtd)>0);if(!L.length)return null;return Math.max(0,Math.min(...L.map(r=>{const e=S.est.find(x=>x.id===r.estId);return e?Math.floor(N(e.qtd)/N(r.qtd)+1e-9):0})))}
 function vReceitas(){const cat=RCATS.includes(S.rcat)?S.rcat:RCATS[0];
   const its=S.menu.filter(i=>i.categoria===cat&&vejo(i)).sort((a,b)=>(a.ordem||0)-(b.ordem||0));
   const card=i=>{if(semEst(i))return `<div class="card" style="margin-bottom:8px"><b>${h(i.nome)}</b> <span class="tag">sem controle de estoque</span></div>`;
@@ -1472,12 +1489,12 @@ async function confirmarMotivo(){const m=S.mot;if(!m)return;const tx=$('#motTxt'
   fecharMotivo();
   const volta=['Devolução ao estoque','Erro de lançamento'].includes(m.razao);
   w(async()=>{const back={};for(const l of ls){if(m.razao==='Cortesia')await db.doc('lancamentos/'+l.id).update({...base,cortesia:true,precoOriginal:N(l.preco),preco:0});else{await db.doc('lancamentos/'+l.id).update({...base,cancelado:true});if(volta&&l.estDescontado!==false)(l.estoqueUsado||[]).forEach(r=>{back[r.estId]=(back[r.estId]||0)+N(r.qtd)})}}
-    for(const[k,v] of Object.entries(back)){const sn=await db.doc('estoque/'+k).get();if(sn.exists)await db.doc('estoque/'+k).update({qtd:N(sn.data().qtd)+v})}},m.razao==='Cortesia'?'Item virou cortesia':(ls.length>1?'Itens retirados':'Item retirado')+(volta&&ls.some(l=>l.estDescontado!==false&&(l.estoqueUsado||[]).length)?' · estoque devolvido':''));}
+    await mover(back)},m.razao==='Cortesia'?'Item virou cortesia':(ls.length>1?'Itens retirados':'Item retirado')+(volta&&ls.some(l=>l.estDescontado!==false&&(l.estoqueUsado||[]).length)?' · estoque devolvido':''));}
 /* ---------- senha ---------- */
 /* apagar voucher/comanda deixando registro */
 function comandaLocal(x){return S.paxMes.find(p=>p.reservaId===x.id)||(x.passageiroId&&S.paxMes.find(p=>p.id===x.passageiroId))||null}
 async function comandaDoVoucher(x){const q=comandaLocal(x);if(q||!x.passageiroId)return q;try{const s=await db.doc('passageiros/'+x.passageiroId).get();return s.exists?{id:s.id,...s.data()}:null}catch(e){return null}}
-async function apagarComanda(q){const its=(await db.collection('lancamentos').where('passageiroId','==',q.id).get()).docs;const back={};for(const d of its){const l=d.data();if(!l.cancelado&&l.estDescontado!==false)(l.estoqueUsado||[]).forEach(r=>{back[r.estId]=(back[r.estId]||0)+N(r.qtd)*(l.qtd||1)});await db.doc('lancamentos/'+d.id).delete()}for(const[k,v] of Object.entries(back)){const sn=await db.doc('estoque/'+k).get();if(sn.exists)await db.doc('estoque/'+k).update({qtd:+(N(sn.data().qtd)+v).toFixed(3)})}await db.doc('passageiros/'+q.id).delete()}
+async function apagarComanda(q){const its=(await db.collection('lancamentos').where('passageiroId','==',q.id).get()).docs;const back={};for(const d of its){const l=d.data();if(!l.cancelado&&l.estDescontado!==false)(l.estoqueUsado||[]).forEach(r=>{back[r.estId]=(back[r.estId]||0)+N(r.qtd)*(l.qtd||1)});await db.doc('lancamentos/'+d.id).delete()}await mover(back);await db.doc('passageiros/'+q.id).delete()}
 function avisoApagar(a,id){
   if(a==='fechardia')return 'Depois de fechado, ninguém muda comandas, vouchers e caixa deste dia sem a senha master.';
   if(a==='reabdia')return 'O dia volta a ficar aberto para mexer. Isso fica registrado.';
@@ -1614,7 +1631,7 @@ function lancar(i,sel){
   const eq=isEq(S.open),pp=S.paxMes.find(x=>x.id===S.open),bq=eq?(S.open==='__equipe_caminante'?'caminante':'gancho'):bd(pp);
   if(travaDia(S.date,bq))return;
   w(async()=>{for(let kk=0;kk<nq;kk++)await db.collection('lancamentos').add({...(obsT?{obs:obsT}:{}),...(sabor?{sabor}:{}),barco:bq,porNome:S.name||'',data:S.date,passageiroId:S.open,itemId:i.id,nome,preco:eq?0:N(i.preco),...(eq?{equipe:true,precoOriginal:N(i.preco)}:{}),...(_lo.notas.length?{obsLida:_lo.notas.join(' · ')}:{}),...(rec.length?{estoqueUsado:rec.map(r=>({estId:r.estId,qtd:N(r.qtd)})),estDescontado:true}:{}),qtd:1,por:S.uid,ts:Date.now()});
-    for(const r of rec){const sn=await db.doc('estoque/'+r.estId).get();if(sn.exists){const nq2=Math.max(0,N(sn.data().qtd)-N(r.qtd)*nq);await db.doc('estoque/'+r.estId).update({qtd:+nq2.toFixed(3)})}}S.nAdd=1;S.obsAdd=''},'+'+nq+' '+nome+(_lo.notas.length?' · entendi: '+_lo.notas.join(', '):''))}
+    await mover(Object.fromEntries(rec.map(r=>[r.estId,-N(r.qtd)*nq])));S.nAdd=1;S.obsAdd=''},'+'+nq+' '+nome+(_lo.notas.length?' · entendi: '+_lo.notas.join(', '):''))}
 document.addEventListener('click',e=>{
   const t=e.target.closest('[data-tab],[data-act]');if(!t)return;
   if(t.dataset.tab){S.tab=t.dataset.tab;S.open=null;render();window.scrollTo(0,0);return}
@@ -1650,7 +1667,7 @@ document.addEventListener('click',e=>{
   if(a==='reposcopy'){const bx=S.est.filter(i=>N(i.minimo)>0&&N(i.qtd)<=N(i.minimo));const txt='Lista de reposição · '+dBR(hoje())+'\n'+bx.map(i=>'• '+i.nome+': em estoque '+fq(i)+' · repor '+fq({...i,qtd:Math.max(0,N(i.minimo)*2-N(i.qtd))})).join('\n');(navigator.clipboard?navigator.clipboard.writeText(txt):Promise.reject()).then(()=>toast('Lista copiada'),()=>{S.reposTxt=txt;render();toast('Selecione e copie o texto exibido')});return}
   if(a==='eo_ok'||a==='eo_so'){const P=S.eobs;if(!P)return;const desc=a==='eo_ok'?P.desc:[];t.disabled=true;
     const ds=desc.map(r=>{const e=S.est.find(x=>x.id===r.estId)||{};return{estId:r.estId,nome:e.nome||'',qtd:+N(r.qtd).toFixed(3),un:e.unidade||''}});
-    w(async()=>{for(const r of desc){const sn=await db.doc('estoque/'+r.estId).get();if(sn.exists)await db.doc('estoque/'+r.estId).update({qtd:+Math.max(0,N(sn.data().qtd)-N(r.qtd)).toFixed(3)})}
+    w(async()=>{const baixa={};desc.forEach(r=>{baixa[r.estId]=(baixa[r.estId]||0)-N(r.qtd)});await mover(baixa);
       await db.collection('estobs').add({ts:Date.now(),data:S.date,barco:S.barco||null,txt:P.txt.slice(0,400),desc:ds,descontou:desc.length>0,por:S.uid||null,porNome:S.name||''});
       audit('estoque','Observação: '+P.txt+(desc.length?' · descontou '+ds.map(r=>r.nome+' '+r.qtd+r.un).join(', '):' · só registrou'));S.eobs=null},desc.length?'Descontado do estoque':'Observação registrada').then(()=>render());return}
   if(a==='rcat'){S.rcat=t.dataset.c;render();return}
@@ -1705,10 +1722,10 @@ document.addEventListener('click',e=>{
   if(a==='rmpag'){S.draft.pag.splice(+t.dataset.ix,1);if(!S.draft.pag.length)S.draft.pag.push({forma:'Pix',valor:0});render()}
   if(a==='resto'){const c=calcDraft(S.draft);if(c.falta>0.005){const last=S.draft.pag[S.draft.pag.length-1];if(N(last.valor))S.draft.pag.push({forma:'Crédito',valor:+c.falta.toFixed(2)});else last.valor=+c.falta.toFixed(2);render()}else toast('Nada em falta')}
   if(a==='fdel'){if(t.dataset.ok){w(async()=>{await db.doc('funcionarios/'+id).update({ativo:false});if(S.equipe[S.date]){const e=equipeDe(S.date);await db.doc('equipeDia/'+cxId(S.date)).set({barco:barcoAtual(),data:S.date,taxa:e.taxa.filter(x=>x!==id),acess:e.acess.filter(x=>x!==id),doces:e.doces.filter(x=>x!==id)})}},'Funcionário removido')}else{t.dataset.ok=1;t.textContent='Remover?';setTimeout(()=>{if(t.isConnected){delete t.dataset.ok;t.textContent='✕'}},3000)}}
-  if(a==='eent'||a==='esai'){const i=S.est.find(x=>x.id===id),inp=document.querySelector(`[data-eq="${CSS.escape(id)}"]`),v=N(inp?.value);if(!i||!v){toast('Informe a quantidade');return}let nq=N(i.qtd)+(a==='eent'?v:-v);if(nq<0){toast('Saída maior que o saldo. Estoque zerado.');nq=0}{const ob=document.querySelector(`[data-eo="${CSS.escape(id)}"]`)?.value.trim();audit('estoque',(a==='eent'?'Entrou ':'Saiu ')+fq({...i,qtd:v})+' de '+i.nome+' (tinha '+fq(i)+')'+(ob?' · '+ob:''))}w(()=>db.doc('estoque/'+id).update({qtd:+nq.toFixed(3)}),a==='eent'?'Entrada lançada':'Saída lançada')}
+  if(a==='eent'||a==='esai'){const i=S.est.find(x=>x.id===id),inp=document.querySelector(`[data-eq="${CSS.escape(id)}"]`),v=N(inp?.value);if(!i||!v){toast('Informe a quantidade');return}let nq=N(i.qtd)+(a==='eent'?v:-v);if(a==='esai'&&nq<0){toast('Saída maior que o saldo. Estoque zerado.');nq=0}{const ob=document.querySelector(`[data-eo="${CSS.escape(id)}"]`)?.value.trim();audit('estoque',(a==='eent'?'Entrou ':'Saiu ')+fq({...i,qtd:v})+' de '+i.nome+' (tinha '+fq(i)+')'+(ob?' · '+ob:''))}w(()=>mover({[id]:+(nq-N(i.qtd)).toFixed(3)}),a==='eent'?'Entrada lançada':'Saída lançada')}
   if(a==='edel'){if(t.dataset.ok){w(()=>db.doc('estoque/'+id).delete(),'Item removido')}else{t.dataset.ok=1;t.textContent='Remover?';setTimeout(()=>{if(t.isConnected){delete t.dataset.ok;t.textContent='✕'}},3000)}}
   if(a==='pronto'||a==='desfaz'){const ids=(t.dataset.ids||'').split(',').filter(Boolean),ok=a==='pronto';t.disabled=true;w(async()=>{for(const x of ids){const l=S.lanc.find(y=>y.id===x);let ex={};
-    if(l&&(l.estoqueUsado||[]).length){if(ok&&l.estDescontado===false){for(const r of l.estoqueUsado){const sn=await db.doc('estoque/'+r.estId).get();if(sn.exists)await db.doc('estoque/'+r.estId).update({qtd:+Math.max(0,N(sn.data().qtd)-N(r.qtd)*(l.qtd||1)).toFixed(3)})}ex={estDescontado:true}}}
+    if(l&&(l.estoqueUsado||[]).length){if(ok&&l.estDescontado===false){await mover(Object.fromEntries(l.estoqueUsado.map(r=>[r.estId,-N(r.qtd)*(l.qtd||1)])));ex={estDescontado:true}}}
     await db.doc('lancamentos/'+x).update(ok?{pronto:true,prontoTs:Date.now(),...ex}:{pronto:false,...ex})}},ok?'Pronto!':'Voltou para a fila')}
   if(a==='novares'){S.rmode='escolher';S.rdraft=null;S.redit=null;S.raviso='';render()}
   if(a==='vmanual'){S.rmode=null;S.rdraft=novaRes();S.redit=null;S.raviso='';render()}
@@ -1878,7 +1895,8 @@ async function boot(){
   db.doc('config/saida').onSnapshot(s=>{S.saida=s.exists?s.data():null;if(['saida','relatorio'].includes(S.tab))render()},()=>{});
   db.collection('gastos').onSnapshot(s=>{R.gas=list(s);if(['gastos','relatorio'].includes(S.tab))render()},()=>{});
   db.collection('estobs').orderBy('ts','desc').limit(60).onSnapshot(s=>{S.estobs=list(s);if(S.tab==='estoque'&&S.esub==='obs')render()},()=>{});
-  db.collection('estoque').onSnapshot(s=>{S.est=list(s).sort((a,b)=>(a.ordem||0)-(b.ordem||0));render()},()=>{});
+  db.collection('saldo').onSnapshot(s=>{S.saldo=list(s);somaEstoque();render()},()=>{});
+  db.collection('estoque').onSnapshot(s=>{S.estBase=list(s).sort((a,b)=>(a.ordem||0)-(b.ordem||0));somaEstoque();render()},()=>{});
   db.collection('funcionarios').onSnapshot(s=>{R.func=list(s).sort((a,b)=>(a.ordem||0)-(b.ordem||0));deriva();render()},()=>{});
   db.collection('acessos').onSnapshot(s=>{const o={};s.docs.forEach(x=>o[x.id]=x.data());S.acc=o;render()},()=>{});
   subDay();render();
