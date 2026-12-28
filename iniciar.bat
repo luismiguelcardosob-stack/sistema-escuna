@@ -11,8 +11,9 @@ if errorlevel 1 (
   pause
   exit /b
 )
+set ESCUNA_LOOP=1
 :loop
-node server.js
+node ligar.js
 echo.
 echo O sistema parou. Religando em 5 segundos...
 echo ^(para desligar de vez, feche esta janela^)

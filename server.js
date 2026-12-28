@@ -26,6 +26,7 @@ const { abrir } = require("./lib/store");
 const { criarNuvem } = require("./lib/nuvem");
 const { criarBackup } = require("./lib/backup");
 const { criarContas } = require("./lib/contas");
+const atualizador = require("./lib/atualizar");
 
 const VERSAO = "1.0.0";
 const RAIZ = __dirname;
@@ -56,6 +57,9 @@ const cfg = lerConfig();
 
 const store = abrir(DADOS);
 const contas = criarContas(store.db);
+
+const atualiza = atualizador.criar({ raiz: RAIZ, log });
+let ultimaGravacao = Date.now();
 
 // ---------- tempo real (aparelhos conectados) ----------
 const ouvintes = new Set();
@@ -169,6 +173,7 @@ async function rotear(req, res) {
     return json(res, 200, {
       versao: VERSAO, ligadoDesde: inicio, aparelhosConectados: ouvintes.size,
       nuvem: nuvem.status(), ultimoBackup: backup.ultimo(),
+      atualizacao: { versao: atualiza.versao(), esperando: atualiza.temPronto() },
     });
   }
 
@@ -246,6 +251,7 @@ async function rotear(req, res) {
       const proibida = ops.find(op => !podeGravarSemAcesso(ap, op));
       if (proibida) return json(res, 403, { erro: "Seu acesso ainda não foi liberado pelo administrador", codigo: "permission_denied" });
     }
+    ultimaGravacao = Date.now();
     const cols = store.aplicarLote(ops.map(o => ({ opId: o.opId, col: String(o.col), id: String(o.id), tipo: o.tipo, dados: o.dados })));
     if (cols.length) { avisar(cols); nuvem.cutucar(); }
     return json(res, 200, { ok: true });
@@ -288,6 +294,7 @@ servidor.keepAliveTimeout = 65000;
 
 servidor.on("error", e => {
   if (e.code === "EADDRINUSE") {
+    if (process.env.ESCUNA_LIGAR) atualiza.confirmar(); // o programa ligou bem; só a porta está ocupada
     log(`A porta ${cfg.porta} já está em uso. O sistema já está aberto em outra janela? Feche a outra e abra de novo.`);
     process.exit(1);
   }
@@ -319,7 +326,25 @@ servidor.listen(Number(cfg.porta) || 3000, "0.0.0.0", () => {
   nuvem.iniciar();
   backup.iniciar();
   setInterval(() => { store.limparOpsAntigas(); contas.limpar(); }, 6 * 3600 * 1000);
+  cuidarAtualizacao();
 });
+
+// Só quando ligado pelo iniciar.bat, que religa sozinho. Para desativar: "atualizar": false no config.json.
+function cuidarAtualizacao() {
+  if (!process.env.ESCUNA_LIGAR) return;
+  setTimeout(() => atualiza.confirmar(), 15000);
+  if (cfg.atualizar === false) return;
+  const procurar = () => atualiza.baixar().catch(() => {}); // sem internet: tenta de novo depois
+  setTimeout(procurar, 60000);
+  setInterval(procurar, 30 * 60000);
+  setInterval(() => {
+    // Troca de versão só depois de 30 minutos sem nenhum lançamento.
+    if (process.env.ESCUNA_LOOP && atualiza.temPronto() && Date.now() - ultimaGravacao > 30 * 60000) {
+      log("Entrando na versão nova…");
+      desligar();
+    }
+  }, 60000);
+}
 
 function desligar() {
   log("Desligando com segurança…");

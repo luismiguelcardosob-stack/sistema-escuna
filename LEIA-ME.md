@@ -32,6 +32,14 @@ Se faltar sinal, nada se perde. As mudanças ficam guardadas e sobem sozinhas qu
 
 > **Não feche a janela preta** enquanto o barco estiver operando. Se ela fechar sem querer, o `iniciar.bat` liga o sistema de novo sozinho.
 
+### Atualização automática
+
+Depois de instalado, o notebook se atualiza sozinho. Com internet, ele confere o GitHub a cada 30 minutos, baixa a versão nova e só troca depois de **30 minutos sem nenhum lançamento**. A troca leva alguns segundos.
+
+- Os dados (`dados`) e o `config.json` nunca são tocados.
+- Se a versão nova não ligar, ele volta sozinho para a anterior.
+- Para desativar, coloque `"atualizar": false` no `config.json`.
+
 ## 2. Contas: cada pessoa com o seu e‑mail e a sua senha
 
 Ninguém usa conta dos outros. Cada pessoa tem e‑mail e senha próprios, e o sistema registra quem fez cada coisa (na Auditoria).
@@ -54,6 +62,8 @@ Ninguém usa conta dos outros. Cada pessoa tem e‑mail e senha próprios, e o s
 - **esqueceu a senha?** Feche o sistema e rode `node ferramentas/redefinir-senha.js email@da.pessoa.com NovaSenha123`.
 
 > Use um Wi‑Fi **só da equipe**, com senha, separado do Wi‑Fi dos passageiros.
+
+**Acesso ao site (de casa):** entre no site como dono e vá em **Configurações → Acessos → Criar acesso para outra pessoa**. É para gente de confiança: administrador e gerente veem o dinheiro dos dois barcos. Esse acesso vale para o site; no notebook, a pessoa cria a conta dela separadamente.
 
 ## 3. Trazer os dados que já estão no Claude
 

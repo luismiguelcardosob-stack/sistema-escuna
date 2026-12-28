@@ -47,7 +47,7 @@ async function atualizar() {
       : l("Situação", '<span class="ruim">Não configurada</span>') + `<p>O sistema funciona normalmente no barco, mas não manda backup para casa nem recebe vouchers de terra. Veja o LEIA-ME.</p>`);
     $("#backup").innerHTML = `<b>Backup automático</b>` + l("Último backup", s.ultimoBackup ? quando(s.ultimoBackup.em) : "ainda não (o 1º sai 1 minuto depois de ligar)")
       + l("Onde fica no notebook", "dados/backups");
-    $("#geral").innerHTML = `<b>Barco</b>` + l("Aparelhos conectados agora", s.aparelhosConectados) + l("Ligado desde", quando(s.ligadoDesde)) + l("Versão", s.versao);
+    $("#geral").innerHTML = `<b>Barco</b>` + l("Aparelhos conectados agora", s.aparelhosConectados) + l("Ligado desde", quando(s.ligadoDesde)) + l("Versão", s.versao) + (s.atualizacao ? l("Atualização", s.atualizacao.esperando ? "baixada, entra quando ninguém estiver usando" : s.atualizacao.versao ? "em dia" : "ainda não conferida") : "");
   } catch (e) {
     $("#nuvem").innerHTML = '<span class="ruim">Não consegui falar com o notebook do barco.</span>';
   }

@@ -217,6 +217,37 @@ grant execute on function public.escuna_merge(jsonb), public.escuna_apply(jsonb)
   public.escuna_changes(bigint), public.escuna_query(text, jsonb, text, boolean, integer), public.escuna_get(text, text),
   public.escuna_me(), public.escuna_eh_membro() to authenticated;
 
+-- Criar acesso ao site para outra pessoa. Só um dono pode chamar.
+-- Se o e-mail já tem conta, apenas libera: nunca troca a senha de ninguém.
+create or replace function public.escuna_criar_acesso(p_email text, p_nome text, p_senha text, p_dono boolean default false) returns jsonb
+language plpgsql security definer set search_path = public, extensions as $$
+declare u uuid; e text := lower(trim(p_email)); n text := trim(p_nome); novo boolean := false;
+begin
+  if not exists (select 1 from public.escuna_membros where user_id = auth.uid() and dono) then
+    raise exception 'Sem permissão: só o administrador cria acessos';
+  end if;
+  if coalesce(n, '') = '' or length(n) > 80 then raise exception 'Informe o nome'; end if;
+  if e is null or e !~ '^[^@\s]+@[^@\s]+\.[^@\s]+$' or length(e) > 200 then raise exception 'E-mail inválido'; end if;
+  select id into u from auth.users where lower(email) = e;
+  if u is not null and exists (select 1 from public.escuna_membros where user_id = u) then
+    raise exception 'Este e-mail já tem acesso ao sistema';
+  end if;
+  if u is null then
+    if p_senha is null or length(p_senha) < 8 or octet_length(p_senha) > 72 then raise exception 'A senha precisa ter de 8 a 72 caracteres'; end if;
+    u := gen_random_uuid(); novo := true;
+    insert into auth.users (instance_id, id, aud, role, email, encrypted_password, email_confirmed_at, raw_app_meta_data, raw_user_meta_data,
+      created_at, updated_at, confirmation_token, recovery_token, email_change, email_change_token_new)
+    values ('00000000-0000-0000-0000-000000000000', u, 'authenticated', 'authenticated', e, crypt(p_senha, gen_salt('bf', 10)), now(),
+      '{"provider":"email","providers":["email"]}', jsonb_build_object('full_name', n), now(), now(), '', '', '', '');
+    insert into auth.identities (user_id, provider_id, provider, identity_data, last_sign_in_at, created_at, updated_at)
+    values (u, u::text, 'email', jsonb_build_object('sub', u::text, 'email', e, 'email_verified', true), now(), now(), now());
+  end if;
+  insert into public.escuna_membros (user_id, nome, dono) values (u, n, coalesce(p_dono, false));
+  return jsonb_build_object('id', u, 'novo', novo);
+end $$;
+revoke execute on function public.escuna_criar_acesso(text, text, text, boolean) from public, anon;
+grant execute on function public.escuna_criar_acesso(text, text, text, boolean) to authenticated;
+
 -- Fotos e backups (pasta privada "escuna").
 insert into storage.buckets (id, name, public) values ('escuna', 'escuna', false) on conflict (id) do nothing;
 drop policy if exists escuna_arquivos_ler on storage.objects;

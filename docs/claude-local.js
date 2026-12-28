@@ -293,6 +293,7 @@
           return eu ? { id: eu.id, name: eu.nome, isOwner: Boolean(eu.dono) } : null;
         }
       },
+      criarAcesso: d => rpc("escuna_criar_acesso", { p_email: d.email, p_nome: d.nome, p_senha: d.senha, p_dono: Boolean(d.dono) }),
       sair() { ses = null; ls.del("escuna_nuvem_sessao"); ls.del("escuna_nuvem_eu"); },
       consultar: q => rpc("escuna_query", { p_col: q.col, p_where: q.filtros, p_order: q.ordem ? q.ordem[0] : null, p_desc: q.ordem ? q.ordem[1] === "desc" : false, p_limit: q.limite || null }).then(r => r || []),
       lerDoc: (col, id) => rpc("escuna_get", { p_col: col, p_id: id }),
@@ -793,6 +794,9 @@
     window.addEventListener("online", () => enviarFila());
     return true;
   })();
+
+  // Criar acesso para outra pessoa: só em terra (no barco cada um cria a conta no notebook).
+  window.escunaConta = { modo: () => (T ? T.modo : null), criar: d => T.criarAcesso(d) };
 
   window.claude = {
     async use(nome) {
