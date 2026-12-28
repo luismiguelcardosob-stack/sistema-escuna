@@ -1364,13 +1364,13 @@ const aBordo=(d,b)=>S.paxMes.filter(p=>p.data===d&&bd(p)===b).reduce((a,p)=>a+pa
 const saidaFeita=(d,b)=>{const L=saidaItens();return{ok:L.filter(i=>marcado(d,b,i.k)).length,n:L.length}};
 function vSaida(){
   if(S.barco==='ambos')return '<h2>Antes de sair</h2><p class="empty">Escolha um barco no topo para fazer a conferência.</p>';
-  const b=S.barco,d=S.date,L=saidaItens(),f=saidaFeita(d,b),lot=N(S.saida&&S.saida['lot_'+b]),n=aBordo(d,b);
+  const b=S.barco,d=S.date,L=saidaItens(),f=saidaFeita(d,b),lot=lotDe(b),n=aBordo(d,b);
   return `<h2>Antes de sair</h2>${bTag()}<p class="sm">${h(cap(dt(d).toLocaleDateString('pt-BR',{weekday:'long',day:'numeric',month:'long'})))}</p><div class="stack">
   <div class="card"><div class="rsl ${lot&&n>lot?'neg':''}"><span>${lot?(n>lot?'ACIMA DA LOTAÇÃO':'Pessoas lançadas / lotação'):'Pessoas lançadas no dia'}</span><b>${n}${lot?' / '+lot:''}</b></div>
   ${lot?'<p class="sm" style="margin:0">Não conta a tripulação.</p>':'<p class="sm" style="margin:0">Cadastre a lotação abaixo para o sistema avisar quando passar.</p>'}</div>
   <div class="card"><div class="rsl ${f.ok<f.n?'neg':''}"><span>${f.ok<f.n?'Falta conferir':'Tudo conferido'}</span><b>${f.ok} / ${f.n}</b></div>
   ${L.map(i=>{const m=marcado(d,b,i.k);return `<div class="row" style="padding:8px 2px"><label class="sw grow"><input type="checkbox" data-act="chk" data-id="${h(i.k)}" ${m?'checked':''}><span><b>${h(i.n)}</b>${m?`<small>${h(m.porNome||'')} · ${hhmm(m.ts)}</small>`:''}</span></label>${isGest()?`<button class="btn x" data-act="chkdel" data-id="${h(i.k)}" aria-label="Remover ${h(i.n)}">✕</button>`:''}</div>`}).join('')}</div>
-  ${isGest()?`<form id="fchk" class="card"><h3 style="margin-top:0">Ajustar a lista</h3><label for="ck_n">Novo item para conferir</label><input id="ck_n" maxlength="100" autocomplete="off"><button class="btn alt" style="width:100%;margin:8px 0 12px">Adicionar item</button><label for="lot">Lotação máxima de passageiros (${h(BCURTO_(b))})</label><input id="lot" data-act="lot" type="number" min="0" inputmode="numeric" value="${lot||''}"></form>`:''}</div>`}
+  ${isGest()?`<form id="fchk" class="card"><h3 style="margin-top:0">Ajustar a lista</h3><label for="ck_n">Novo item para conferir</label><input id="ck_n" maxlength="100" autocomplete="off"><button class="btn alt" style="width:100%;margin:8px 0 12px">Adicionar item</button><label for="lot">Lotação máxima de passageiros (${h(BCURTO_(b))})</label><input id="lot" data-act="lot" type="number" min="0" inputmode="numeric" value="${lot||''}"><p class="sm" style="margin:6px 0 0">O sistema não deixa vender acima desse número.</p></form>`:''}</div>`}
 /* ---------- Resumo do dia para o gerente ---------- */
 function textoResumo(d){
   const barcos=S.barco==='ambos'?['gancho','caminante']:[S.barco],L=['*Resumo do dia '+d.split('-').reverse().join('/')+'*'];
@@ -1410,14 +1410,13 @@ function somaEstoque(){const t={};(S.saldo||[]).forEach(x=>{t[x.estId]=(t[x.estI
   S.est=(S.estBase||[]).map(e=>({...e,qtd:+(N(e.qtd)+(t[e.id]||0)).toFixed(3)}))}
 /* ---------- Lotação e vagas ---------- */
 const DOIS=['gancho','caminante'],meusB=()=>S.barco==='ambos'?DOIS:[S.barco||'gancho'];
-const lotDe=b=>N(S.saida&&S.saida['lot_'+b]);
+const LOT_PADRAO={gancho:95,caminante:150};
+const lotDe=b=>N(S.saida&&S.saida['lot_'+b])||LOT_PADRAO[b]||0;
 /* gente já vendida no dia: vouchers que ainda não embarcaram + comandas abertas */
 function ocupa(d,b,foraRes,foraPax){return R.res.filter(x=>x.data===d&&bd(x)===b&&!inat(x)&&x.status!=='embarcou'&&x.id!==foraRes).reduce((a,x)=>a+N(x.pessoas),0)+R.pax.filter(p=>p.data===d&&bd(p)===b&&p.id!==foraPax).reduce((a,p)=>a+pas(p).k.n,0)}
-/* true = não salvar agora. Agente não passa da lotação; a equipe confirma tocando de novo */
-function passaLot(d,b,n,foraRes,foraPax){const l=lotDe(b),t=ocupa(d,b,foraRes,foraPax)+n;if(!l||t<=l)return false;
-  if(papel()==='vendedor'){toast('Não há vagas para '+n+' pessoa(s) neste dia. Fale com o barco.');return true}
-  const k=[d,b,t].join();if(S.lotOk===k){S.lotOk=null;audit('lotacao','Salvou acima da lotação: '+t+' de '+l+' em '+dBR(d));return false}
-  S.lotOk=k;toast('Passa da lotação: ficaria com '+t+' de '+l+' pessoas. Toque em Salvar de novo para confirmar.');return true}
+/* true = não salvar: ninguém vende acima da lotação. Mudança que não aumenta gente passa */
+function passaLot(d,b,n,foraRes,foraPax){const l=lotDe(b),o=ocupa(d,b,foraRes,foraPax),t=o+n;if(!l||t<=l||t<=ocupa(d,b))return false;
+  const v=Math.max(0,l-o);toast('LOTADO: '+(v?'só restam '+v+' vaga(s)':'não há mais vagas')+' em '+dm(d)+'. O máximo é '+l+' pessoas.');return true}
 const vagaTxt=(d,b)=>{const l=lotDe(b),o=ocupa(d,b),v=l-o;return !l?`<span class="sm">${o} pessoas</span>`:v<0?`<b class="neg">passou ${-v}</b>`:v===0?'<b class="neg">lotado</b>':`<b>${v}</b> <span class="sm">de ${l}</span>`};
 function tabVagas(ini,n){const bs=meusB();return `<div class="scroll"><table><thead><tr><th>Dia</th>${bs.map(b=>`<th class="n">${h(BCURTO_(b))}</th>`).join('')}</tr></thead><tbody>${Array.from({length:n},(_,i)=>addDias(ini,i)).map(d=>`<tr><td>${dt(d).toLocaleDateString('pt-BR',{weekday:'short'})} ${dm(d)}</td>${bs.map(b=>`<td class="n">${vagaTxt(d,b)}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`}
 function cardVagas(d){const falta=meusB().some(b=>!lotDe(b)),ag=papel()==='vendedor';if(ag&&meusB().every(b=>!lotDe(b)))return '';
@@ -1845,7 +1844,7 @@ document.addEventListener('click',e=>{
   if(a==='vmanual'){S.rmode=null;S.rdraft=novaRes();S.redit=null;S.raviso='';render()}
   if(a==='fecres'){S.rdraft=null;S.redit=null;S.rmode=null;S.raviso='';render()}
   if(a==='rseg'&&S.rdraft&&['pg','passeio','roteiro','barco'].includes(t.dataset.k)){S.rdraft[t.dataset.k]=t.dataset.v;render()}
-  if(a==='reatres'){const x=S.res.find(y=>y.id===id);if(x&&travaDia(x.data,bd(x)))return;audit('reativar_voucher','Voucher '+(x?.voucher??'')+' reativado')}
+  if(a==='reatres'){const x=S.res.find(y=>y.id===id);if(x&&(travaDia(x.data,bd(x))||passaLot(x.data,bd(x),N(x.pessoas),id)))return;audit('reativar_voucher','Voucher '+(x?.voucher??'')+' reativado')}
   if(a==='reatres')w(async()=>{await db.doc('reservas/'+id).update({status:'reservado'});await db.doc('apagados/nc_'+id).delete().catch(()=>{})},'Voucher reativado');
   if(a==='naocomp'){const x=S.res.find(y=>y.id===id);if(x&&travaDia(x.data,bd(x)))return;if(x)audit('nao_compareceu','Voucher '+x.voucher+' ('+(x.nome||'')+')');if(x)w(async()=>{await db.doc('reservas/'+id).update({status:'naocomp'});await db.doc('apagados/nc_'+id).set({barco:bd(x),tipo:'naocomp',data:x.data,voucher:x.voucher??null,nome:x.nome||'',comanda:null,pessoas:N(x.pessoas),passagens:0,consumo:0,itens:0,comandaPaga:false,sinal:resTot(x).sinal,status:'naocomp',por:S.uid||null,porNome:S.name||'',ts:Date.now()})},'Marcado: cliente não compareceu')}
   if(a==='addrsin'){S.rdraft.sinais.push({forma:'Crédito',valor:0});render();calcRes()}
