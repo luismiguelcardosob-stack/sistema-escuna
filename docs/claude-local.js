@@ -664,8 +664,11 @@
     const css = `
       #escLogin{position:fixed;inset:0;z-index:99999;background:linear-gradient(180deg,#0b2447,#15407f);display:flex;align-items:center;justify-content:center;padding:20px;font:16px/1.4 "Plus Jakarta Sans",system-ui,sans-serif}
       #escLogin form{background:#fff;color:#0f172a;border-radius:18px;padding:24px;width:min(380px,100%);box-shadow:0 20px 50px rgb(0 0 0/.35);display:grid;gap:12px}
-      #escLogin h1{margin:0;font-size:24px;letter-spacing:-.02em}#escLogin p{margin:0;color:#64748b;font-size:14px}
-      #escLogin label{font-size:13px;font-weight:600;color:#64748b;display:grid;gap:5px}
+      #escLogin h1{margin:0;font-size:24px;letter-spacing:-.02em;color:#0f172a;font-weight:800;line-height:1.15}#escLogin .marca{display:flex;align-items:center;gap:12px;margin-bottom:4px}#escLogin .marca img{width:52px;height:52px;border-radius:12px;flex:none}#escLogin .marca p{margin-top:3px}
+      #escLogin button,#escMenu button,#escLogin input{font-family:inherit}
+      .olhow{position:relative;display:block}.olhow>input{padding-right:48px!important;width:100%}.olhow>.olho,#escLogin .olhow>.olho{position:absolute;right:3px;top:50%;transform:translateY(-50%);width:42px;height:40px;padding:0;margin:0;border:0;background:none;box-shadow:none;border-radius:8px;display:grid;place-items:center;color:#64748b;cursor:pointer}.olho:hover{color:#1550b8!important}.olho svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+      .olho:focus-visible,#escLogin button:focus-visible{outline:2px solid #d4a24c;outline-offset:1px}#escLogin p{margin:0;color:#64748b;font-size:14px}
+      #escLogin label{font-size:13px;font-weight:600;color:#64748b;display:block;margin:0}#escLogin label input{margin-top:6px;width:100%}#escLogin label .olhow{margin-top:6px}#escLogin label .olhow input{margin-top:0}
       #escLogin input{font:16px inherit;padding:12px;border:1px solid #e6eaf0;border-radius:12px;background:#f3f6fa;color:#0f172a}
       #escLogin button{font:700 16px inherit;border:0;border-radius:12px;padding:13px;background:#1550b8;color:#fff;cursor:pointer}#escLogin button.ok:disabled{opacity:.6}
       #escLogin .err{color:#e5432a;font-size:14px;min-height:1em}
@@ -675,10 +678,30 @@
       #escLogin form[data-aba=entrar] .so-criar{display:none}
       #escBarra{position:fixed;left:10px;bottom:calc(10px + env(safe-area-inset-bottom,0px));z-index:9999;font:600 12px "Plus Jakarta Sans",system-ui,sans-serif;background:#0b2447;color:#fff;border-radius:99px;padding:6px 12px;display:flex;gap:8px;align-items:center;box-shadow:0 6px 18px rgb(0 0 0/.25);cursor:pointer;max-width:calc(100vw - 20px)}
       #escBarra i{width:9px;height:9px;border-radius:50%;background:#3ad29f;flex:none}
+      #escBarra{border:0}@media(max-width:600px){#escBarra:not(.off):not(.env){padding:9px;opacity:.9}#escBarra:not(.off):not(.env) span{display:none}}@media print{#escBarra{display:none}}
       #escBarra.off i{background:#ff8a73}#escBarra.off{background:#7a1d10}
       #escMenu{position:fixed;left:10px;bottom:calc(52px + env(safe-area-inset-bottom,0px));z-index:9999;background:#fff;color:#0f172a;border-radius:14px;padding:14px;box-shadow:0 12px 30px rgb(0 0 0/.3);font:14px "Plus Jakarta Sans",system-ui,sans-serif;display:grid;gap:8px;min-width:240px}
       #escMenu button{font:600 14px inherit;border:1px solid #e6eaf0;background:#f3f6fa;border-radius:10px;padding:9px;cursor:pointer;color:#0f172a}
       #escMenu small{color:#64748b}`;
+    const marca = sub => `<div class="marca"><img src="icone-192.png" alt="" width="52" height="52"><div><h1>Sistema da escuna</h1><p>${sub}</p></div></div>`;
+    // olhinho em todo campo de senha, inclusive nos que a tela cria depois
+    const OLHO = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2.500 12S6 5.500 12 5.500 21.500 12 21.500 12 18 18.500 12 18.500 2.500 12 2.500 12z"/><circle cx="12" cy="12" r="3"/></svg>';
+    const FECHADO = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4l16 16M9.900 5.700A9 9 0 0 1 12 5.500c6 0 9.500 6.500 9.500 6.500a16 16 0 0 1-3 3.700M6.300 7.700A16 16 0 0 0 2.500 12S6 18.500 12 18.500a9 9 0 0 0 3.900-.9M10 10a3 3 0 0 0 4 4"/></svg>';
+    function olho(inp) {
+      if (inp.dataset.olho) return; inp.dataset.olho = "1";
+      const cx = document.createElement("span"); cx.className = "olhow"; inp.parentNode.insertBefore(cx, inp); cx.appendChild(inp);
+      const b = document.createElement("button"); b.type = "button"; b.className = "olho";
+      const pinta = () => { const v = inp.type === "text"; b.innerHTML = v ? FECHADO : OLHO; b.setAttribute("aria-label", v ? "Esconder a senha" : "Mostrar a senha"); b.title = v ? "Esconder a senha" : "Mostrar a senha"; };
+      b.onmousedown = e => e.preventDefault(); // não tira o cursor do campo
+      b.onclick = e => { e.preventDefault(); e.stopPropagation(); inp.type = inp.type === "password" ? "text" : "password"; pinta(); };
+      pinta(); cx.appendChild(b);
+    }
+    function olhos() {
+      const ver = r => { if (r.nodeType !== 1) return; if (r.matches("input[type=password]")) olho(r); r.querySelectorAll("input[type=password]").forEach(olho); };
+      estilo(); ver(document.documentElement);
+      new MutationObserver(ms => { for (const m of ms) m.addedNodes.forEach(ver); }).observe(document.documentElement, { childList: true, subtree: true });
+    }
+    document.head ? olhos() : document.addEventListener("DOMContentLoaded", olhos);
     function estilo() { if (document.getElementById("escCss")) return; const s = document.createElement("style"); s.id = "escCss"; s.textContent = css; document.head.appendChild(s); }
 
     function formulario(modo, msg) {
@@ -687,18 +710,18 @@
       caixa = document.createElement("div"); caixa.id = "escLogin";
       const aba = ls.get("escuna_aba", "entrar") === "criar" && modo === "barco" ? "criar" : "entrar";
       caixa.innerHTML = modo === "barco"
-        ? `<form data-aba="${aba}"><h1>Sistema da escuna</h1>
+        ? `<form data-aba="${aba}">${marca("Capitão Gancho e Caminante")}
            <div class="abas"><button type="button" data-aba="entrar" class="${aba === "entrar" ? "on" : ""}">Entrar</button><button type="button" data-aba="criar" class="${aba === "criar" ? "on" : ""}">Criar conta</button></div>
            <label class="so-criar">Seu nome<input name="nome" autocomplete="name" maxlength="60"></label>
            <label>E-mail<input name="email" type="email" autocomplete="username" required></label>
            <label>Senha <small class="so-criar">(mínimo 8 caracteres)</small><input name="senha" type="password" autocomplete="${aba === "criar" ? "new-password" : "current-password"}" required minlength="${aba === "criar" ? 8 : 1}"></label>
            <label class="so-criar">PIN do administrador <small>(só o dono preenche)</small><input name="pin" inputmode="numeric" autocomplete="off"></label>
-           <div class="err">${msg || ""}</div><button class="ok">${aba === "criar" ? "Criar conta" : "Entrar"}</button>
+           <div class="err" role="alert">${msg || ""}</div><button class="ok">${aba === "criar" ? "Criar conta" : "Entrar"}</button>
            <p class="so-criar">Depois de criar a conta, o administrador libera a sua função (caixa, bar, cozinha…).</p></form>`
-        : `<form><h1>Sistema da escuna</h1><p>Acesso pela internet (em terra).</p>
+        : `<form>${marca("Acesso pela internet")}
            <label>E-mail<input name="email" type="email" autocomplete="username" required></label>
            <label>Senha<input name="senha" type="password" autocomplete="current-password" required></label>
-           <div class="err">${msg || ""}</div><button class="ok">Entrar</button></form>`;
+           <div class="err" role="alert">${msg || ""}</div><button class="ok">Entrar</button></form>`;
       document.body.appendChild(caixa);
       const f = caixa.querySelector("form");
       const ant = ls.get("escuna_aparelho", null);
@@ -707,7 +730,7 @@
       f.onsubmit = async ev => {
         ev.preventDefault();
         const err = f.querySelector(".err"), bt = f.querySelector("button.ok");
-        bt.disabled = true; err.textContent = "";
+        const rot = bt.textContent; bt.disabled = true; bt.textContent = "Entrando…"; err.textContent = "";
         try {
           const r = modo === "barco"
             ? await T.entrar({ modo: aba, nome: f.nome.value.trim(), email: f.email.value.trim(), senha: f.senha.value, pin: f.pin.value.trim() })
@@ -715,14 +738,14 @@
           caixa.remove(); caixa = null;
           if (resolver) { const ok = resolver; resolver = null; ok(r); }
           else location.reload();
-        } catch (e) { err.textContent = e.message || "Não consegui entrar"; bt.disabled = false; }
+        } catch (e) { err.textContent = e.message || "Não consegui entrar"; bt.disabled = false; bt.textContent = rot; }
       };
-      setTimeout(() => (aba === "criar" && f.nome ? f.nome : f.email).focus(), 50);
+      setTimeout(() => { if (!f.contains(document.activeElement)) (aba === "criar" && f.nome ? f.nome : f.email).focus(); }, 50);
     }
 
     function barraSituacao() {
       estilo();
-      barra = document.createElement("div"); barra.id = "escBarra";
+      barra = document.createElement("button"); barra.type = "button"; barra.id = "escBarra"; barra.setAttribute("aria-label", "Situação da conexão e conta");
       barra.innerHTML = "<i></i><span></span>";
       barra.onclick = menu;
       document.body.appendChild(barra);
@@ -732,7 +755,7 @@
       if (!barra) return;
       const n = fila.length;
       const local = T && T.modo === "barco" ? "notebook" : "internet";
-      barra.classList.toggle("off", !conectado);
+      barra.classList.toggle("off", !conectado); barra.classList.toggle("env", n > 0);
       barra.querySelector("span").textContent = conectado
         ? (n ? `Enviando ${n}…` : (T && T.modo === "terra" ? "Terra · online" : "Barco · conectado"))
         : `Sem ${local}${n ? ` · ${n} guardado(s) no aparelho` : ""}`;
@@ -750,9 +773,7 @@
         const x = ev.target.dataset.x;
         if (x === "status") location.href = "status.html";
         if (x === "senha") {
-          const atual = prompt("Senha atual:"); if (!atual) return;
-          const nova = prompt("Nova senha (mínimo 8 caracteres):"); if (!nova) return;
-          T.trocarSenha(atual, nova).then(() => alert("Senha trocada.")).catch(e => alert(e.message || "Não consegui trocar a senha."));
+          m.remove(); telaSenha(); return;
         }
         if (x === "trocar") {
           if (fila.length && !confirm("Ainda há lançamentos não enviados neste aparelho. Eles serão enviados quando a conexão voltar. Trocar mesmo assim?")) return;
@@ -760,6 +781,18 @@
         }
       };
       document.body.appendChild(m);
+      const fora = e => { if (!m.contains(e.target) && !barra.contains(e.target)) { m.remove(); document.removeEventListener("mousedown", fora); } };
+      document.addEventListener("mousedown", fora);
+    }
+    function telaSenha() {
+      const d = document.createElement("div"); d.id = "escLogin"; d.setAttribute("role", "dialog"); d.setAttribute("aria-modal", "true");
+      d.innerHTML = `<form>${marca("Trocar minha senha")}<label>Senha atual<input name="a" type="password" autocomplete="current-password" required></label><label>Nova senha (mínimo 8 caracteres)<input name="n" type="password" autocomplete="new-password" required minlength="8"></label><div class="err" role="alert"></div><button class="ok">Trocar senha</button><button type="button" data-x style="background:#f3f6fa;color:#0f172a">Cancelar</button></form>`;
+      const f = d.querySelector("form"), sai = () => d.remove();
+      d.querySelector("[data-x]").onclick = sai; d.onkeydown = e => { if (e.key === "Escape") sai(); };
+      f.onsubmit = ev => { ev.preventDefault(); const bt = f.querySelector(".ok"), er = f.querySelector(".err"); bt.disabled = true; er.textContent = "";
+        T.trocarSenha(f.a.value, f.n.value).then(() => { f.innerHTML = marca("Senha trocada.") + '<button type="button" class="ok">Fechar</button>'; f.querySelector("button").onclick = sai; f.querySelector("button").focus(); })
+          .catch(e => { er.textContent = e.message || "Não consegui trocar a senha."; bt.disabled = false; }); };
+      document.body.appendChild(d); f.a.focus();
     }
     function pedirLogin(msg) {
       if (pedindo || caixa) return;
@@ -839,7 +872,7 @@
       '[data-act="fecres"]', '[data-act="canc"]'].some(s => visivel(document.querySelector(s)))) return true;
     // algo digitado e ainda não salvo
     return [...document.querySelectorAll("input,textarea")].some(i =>
-      !/^(checkbox|radio|date|file|button|submit|hidden)$/.test(i.type) && i.value !== i.defaultValue && visivel(i));
+      !/^(checkbox|radio|date|file|button|submit|hidden|search)$/.test(i.type) && i.value !== i.defaultValue && visivel(i));
   }
   async function conferir() {
     if (vendo || document.hidden) return;
