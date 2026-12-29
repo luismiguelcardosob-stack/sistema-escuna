@@ -544,7 +544,7 @@ function cardDia(per){
 async function baixarBackup(){
   const D=await claude.use('downloads');if(!D){toast('Este dispositivo não permite o download de arquivos.');return}
   toast('Consolidando os dados…');const out={};
-  try{for(const c of ['config','cardapio','vendedores','funcionarios','estoque','passageiros','lancamentos','reservas','equipeDia','caixaDia','acertos','apagados','acessos','fechamentos','auditoria','estobs','manutencoes','gastos','checklist','saldo','conferencia','contas','diesel']){const sn=await db.collection(c).get();out[c]=sn.docs.filter(x=>!(c==='config'&&x.id==='seg')).map(x=>({id:x.id,...x.data()}))}}catch(e){toast('Não foi possível ler todos os dados. Tente novamente.');return}
+  try{for(const c of ['config','cardapio','vendedores','funcionarios','estoque','passageiros','lancamentos','reservas','equipeDia','caixaDia','acertos','apagados','acessos','fechamentos','auditoria','estobs','manutencoes','gastos','checklist','saldo','conferencia','contas','diesel','perdas']){const sn=await db.collection(c).get();out[c]=sn.docs.filter(x=>!(c==='config'&&x.id==='seg')).map(x=>({id:x.id,...x.data()}))}}catch(e){toast('Não foi possível ler todos os dados. Tente novamente.');return}
   const dados={sistema:'Escunas',geradoEm:new Date().toISOString(),observacao:'Fotos de comprovantes e vouchers ficam guardadas à parte no sistema; aqui vão só os dados.',dados:out};
   try{await D.save({filename:'backup-escunas-'+hoje()+'.json',data:new Blob([JSON.stringify(dados)],{type:'application/json'})});audit('backup','Baixou cópia dos dados');toast('Cópia salva')}catch(e){toast(e?.code==='declined'?'Download cancelado':'Não consegui salvar o arquivo.')}}
 function deriva(b){
@@ -587,25 +587,60 @@ function moverItens(ids){const dest=$('#mvDest')?.value,ls=String(ids||'').split
   const o=S.paxMes.find(p=>p.id===ls[0].passageiroId);audit('mover_itens',ls.length+' item(ns) da comanda '+(o?numDe(o):'?')+' para a '+numDe(q));
   w(async()=>{for(const l of ls)await db.doc('lancamentos/'+l.id).update({passageiroId:dest})},'Itens movidos para a Comanda '+numDe(q))}
 function cardCompras(){const f=S.est.filter(i=>N(i.minimo)>0&&N(i.qtd)<=N(i.minimo));if(!f.length)return '';return `<div class="card" style="margin-bottom:12px"><h3 style="margin-top:0">Lista de reposição</h3>${f.map(i=>`<div class="l"><span>${h(i.nome)}</span><span class="num">tem ${h(fq(i))}</span></div>`).join('')}<p class="sm" style="margin:6px 0 0">Itens no mínimo ou abaixo.</p></div>`}
+/* ingredientes que entram em alguma receita: a compra vira estoque, e o custo sai na venda ou na perda */
+const ingredientes=()=>new Set(S.menu.flatMap(i=>[...(i.consumo||[]),...(i.opc||[]).flatMap(g=>(g.o||[]).flatMap(o=>o.c||[]))]).map(r=>r.estId));
+/* ---------- salários: contas mensais da categoria Equipe ---------- */
+const ehSalario=c=>!!(c&&c.mensal&&c.categoria==='Equipe'&&c.vence);
+const mesAntes=m=>{const[a,b]=m.split('-').map(Number);return b===1?(a-1)+'-12':a+'-'+String(b-1).padStart(2,'0')};
+const mesDaConta=c=>+c.vence.slice(8)>15?c.vence.slice(0,7):mesAntes(c.vence.slice(0,7)); /* vence até dia 15 = paga o mês anterior */
+/* folha de um mês: vale a conta daquele mês; mês ainda sem conta segue a última em aberto */
+function folhaDoMes(m){const T={};(S.contas||[]).filter(c=>ehSalario(c)&&(S.barco==='ambos'||bd(c)===S.barco)).forEach(c=>(T[c.base||c.id]=T[c.base||c.id]||[]).push({c,m:mesDaConta(c)}));
+  return Object.values(T).reduce((t,L)=>{const x=L.find(y=>y.m===m),u=[...L].sort((a,b)=>b.m.localeCompare(a.m))[0],c=x?x.c:(m>u.m&&!u.c.paga?u.c:null);return t+(c?N(c.paga?c.valorPago||c.valor:c.valor):0)},0)}
+/* cada dia leva a sua parte do mês; dia que ainda não chegou não conta */
+function salariosDe(ra,rb){const fim=rb<hoje()?rb:hoje(),M={};let t=0;for(let d=ra;d<=fim;d=addDias(d,1)){const m=d.slice(0,7);if(!(m in M))M[m]=folhaDoMes(m)/new Date(+d.slice(0,4),+d.slice(5,7),0).getDate();t+=M[m]}return t}
+/* ---------- maquininha: só o que passou na máquina do barco (sinal que ficou com o agente não) ---------- */
+function noCartao(ra,rb){const t={'Débito':0,'Crédito':0},soma=l=>(l||[]).forEach(q=>{if(q.forma in t)t[q.forma]+=N(q.valor)});
+  S.paxMes.filter(p=>p.data>=ra&&p.data<=rb).forEach(p=>{soma(pas(p).pag);if(p.comandaPaga)soma(p.pagComanda)});
+  vouchersEm(ra,rb).forEach(x=>{if(!(x.sinalCom==='vendedor'&&x.vendedorId))soma(x.sinais)});return{deb:t['Débito'],cred:t['Crédito']}}
+/* ---------- perdas: o que saiu do estoque sem venda ---------- */
+const ORIGEM={ocorrencia:'Ocorrência',saiu:'Saiu do estoque',contagem:'Contagem',comanda:'Produto perdido'};
+function perdasDe(ra,rb){
+  const amb=S.barco==='ambos',ing=ingredientes(),L=[];
+  const poe=(estId,qtd,o)=>{const e=S.est.find(x=>x.id===estId),p=precoUn(e),naConta=ing.has(estId);L.push({...o,estId,e,qtd,naConta,v:naConta&&p!=null?p*qtd:0,semPreco:naConta&&p==null})};
+  /* lançado com "Os 2" aberto: metade para cada barco */
+  (S.perdas||[]).filter(x=>x.data>=ra&&x.data<=rb).forEach(x=>{const dois=x.barco==='ambos';if(!amb&&!dois&&bd(x)!==S.barco)return;poe(x.estId,NS(x.qtd)*(!amb&&dois?0.5:1),{id:x.id,data:x.data,origem:x.origem,obs:x.obs||'',porNome:x.porNome||'',ignorada:!!x.ignorada,ts:x.ts||0})});
+  S.lancAll.filter(l=>l.cancelado&&l.motivo==='Produto perdido'&&l.estDescontado!==false&&l.data>=ra&&l.data<=rb).forEach(l=>(l.estoqueUsado||[]).forEach(u=>poe(u.estId,N(u.qtd)*(l.qtd||1),{data:l.data,lid:l.id,origem:'comanda',obs:l.nome,porNome:l.motNome||'',ts:l.motTs||0})));
+  return L.sort((a,b)=>b.data.localeCompare(a.data)||b.ts-a.ts)}
+function anotaPerda(estId,qtd,origem,obs,data){return db.collection('perdas').add({estId,qtd:+NS(qtd).toFixed(3),data:data||S.date,barco:S.barco==='ambos'?'ambos':barcoAtual(),origem,...(obs?{obs:String(obs).slice(0,200)}:{}),por:S.uid||null,porNome:S.name||'',ts:Date.now()})}
+/* uma linha por prato perdido e uma por item contado no dia, mesmo que tenha corrigido a digitação */
+function cardPerdas(ra,rb){
+  const G={};perdasDe(ra,rb).forEach(x=>{const k=x.origem==='comanda'?'l'+x.lid:x.origem==='contagem'?['c',x.estId,x.data,x.ignorada].join('_'):x.id;
+    const g=G[k]=G[k]||{...x,qtd:0,v:0,naConta:false,semPreco:false,ids:[]};g.qtd+=x.qtd;g.v+=x.v;g.naConta=g.naConta||x.naConta;g.semPreco=g.semPreco||x.semPreco;if(x.id)g.ids.push(x.id)});
+  const L=Object.values(G).filter(g=>g.origem!=='contagem'||Math.abs(g.qtd)>0.0005),tot=L.filter(x=>!x.ignorada).reduce((a,x)=>a+x.v,0),din=v=>(v<0?'+ ':'− ')+brl(Math.abs(v));
+  const nome=x=>x.origem==='comanda'?x.obs:(x.e?x.e.nome:'Item removido')+' · '+(x.e?fq({...x.e,qtd:Math.abs(x.qtd)}):Math.abs(x.qtd))+(x.qtd<0?' a mais':'');
+  return `<div class="card" style="margin-top:12px"><h3 style="margin-top:0">Perdas e sobras</h3><p class="sm" style="margin:0 0 6px">O que saiu sem venda: “− Saiu”, ocorrências, contagem que deu diferente e “Produto perdido”. Entra no Valor líquido.</p>${L.length?L.map(x=>`<div class="row" style="padding:8px 2px;flex-wrap:wrap;gap:6px"><span class="grow" style="flex-basis:55%"><b>${h(nome(x))}</b><small>${dm(x.data)} · ${h(ORIGEM[x.origem]||'')}${x.obs&&x.origem!=='comanda'?' · '+h(x.obs):''}${x.porNome?' · '+h(x.porNome):''}</small></span><span class="num">${x.ignorada?'não conta':!x.naConta?'já paga na compra':x.semPreco&&!x.v?'sem preço':din(x.v)}</span>${x.ids.length?`<button type="button" class="btn x" data-noprt style="color:var(--mut)" data-act="perdaign" data-ids="${h(x.ids.join(','))}" data-v="${x.ignorada?'':'1'}">${x.ignorada?'Foi perda':'Não foi perda'}</button>`:''}</div>`).join('')+`<div class="l" style="display:flex;justify-content:space-between;font-weight:800;margin-top:10px"><span>Total</span><span class="num">${Math.abs(tot)<0.005?brl(0):din(tot)}</span></div>`:'<p class="empty">Nenhuma perda neste período.</p>'}</div>`}
 /* conta única do resultado: o Relatório e o Painel usam a mesma */
 function resultado(ra,rb){
   const ps=S.paxMes.filter(p=>p.data>=ra&&p.data<=rb),ids=new Set(ps.map(p=>p.id));
   const bruto=brutoDe(ra,rb),imp=bruto*N(S.cfg.imposto)/100;
   let com=0,serv=0,acs=0,couv=0;ps.forEach(p=>{const c=comanda(p);com+=pas(p).com;serv+=c.serv;acs+=c.acess;couv+=c.couv});
   const mq=N(S.cfg.maqAcess),mc=N(S.cfg.maqCouv),repasse=serv+acs*(1-mq/100),cantor=couv*(1-mc/100);
-  /* compra de ingrediente que entrou no estoque não sai na hora: o custo sai quando o prato é vendido */
-  const ing=new Set(S.menu.flatMap(i=>[...(i.consumo||[]),...(i.opc||[]).flatMap(g=>(g.o||[]).flatMap(o=>o.c||[]))]).map(r=>r.estId));
-  const todos=gastosDe(ra,rb),vira=x=>x.estId&&ing.has(x.estId),GL=todos.filter(x=>!vira(x)),compras=todos.filter(vira).reduce((a,x)=>a+x.valor,0);
-  const GC=gastosCat(GL),gTot=GL.reduce((a,x)=>a+x.valor,0),avulso=GL.filter(x=>x.cat==='Alimentos e bebidas').reduce((a,x)=>a+x.valor,0);
+  const ing=ingredientes();
+  /* não entram como gasto: compra de ingrediente (sai na venda) e pagamento de salário (já sai dividido por dia) */
+  const todos=gastosDe(ra,rb),vira=x=>x.estId&&ing.has(x.estId),salPago=x=>x.contaId&&ehSalario((S.contas||[]).find(c=>c.id===x.contaId));
+  const GL=todos.filter(x=>!vira(x)&&!salPago(x)),compras=todos.filter(vira).reduce((a,x)=>a+x.valor,0),salarios=salariosDe(ra,rb);
+  const GC=gastosCat(GL),gTot=GL.reduce((a,x)=>a+x.valor,0)+salarios,avulso=GL.filter(x=>x.cat==='Alimentos e bebidas').reduce((a,x)=>a+x.valor,0);
   const cm=Object.fromEntries(S.menu.map(i=>[i.id,N(i.custo)]));let custo=0,semCusto=0;S.lanc.filter(l=>l.data>=ra&&l.data<=rb&&(ids.has(l.passageiroId)||isEq(l.passageiroId))).forEach(l=>{const q=l.qtd||1,u=l.estoqueUsado||[],r=somaReceita(u),m=cm[l.itemId]||0;
     if(u.length&&!r.falta.length)custo+=r.v*q;else if(m)custo+=m*q;else{custo+=r.v*q;if(u.length||catDe(l)!=='Acessórios')semCusto+=q}});
-  const ded=imp+com+repasse+cantor+custo,sobra=bruto-ded-gTot;
-  return{ps,ids,bruto,imp,com,repasse,cantor,custo,ded,sobra,GC,gTot,compras,avulso,semCusto}}
+  const PD=perdasDe(ra,rb).filter(x=>!x.ignorada),perdas=PD.reduce((a,x)=>a+x.v,0),semPrecoPerda=PD.filter(x=>x.semPreco).length;
+  const cart=noCartao(ra,rb),maq=cart.deb*N(S.cfg.taxaDeb)/100+cart.cred*N(S.cfg.taxaCred)/100,noCart=cart.deb+cart.cred;
+  const ded=imp+maq+com+repasse+cantor+custo+perdas,sobra=bruto-ded-gTot;
+  return{ps,ids,bruto,imp,maq,noCart,com,repasse,cantor,custo,perdas,nPerdas:PD.length,semPrecoPerda,ded,sobra,GC,gTot,salarios,compras,avulso,semCusto}}
 function cardsExtra(ra,rb){
-  const{ps,ids,bruto,imp,com,repasse,cantor,custo,ded,sobra,GC,gTot,compras,avulso,semCusto}=resultado(ra,rb);
+  const{ps,ids,bruto,imp,maq,noCart,com,repasse,cantor,custo,perdas,nPerdas,semPrecoPerda,ded,sobra,GC,gTot,salarios,compras,avulso,semCusto}=resultado(ra,rb);
   const TR=(a,b,th)=>th?`<tr><th>${a}</th><th class="n">${b}</th></tr>`:`<tr><td>${a}</td><td class="n">${b}</td></tr>`;
   const TZ=(a,v)=>v>0.004?TR(a,'− '+brl(v)):'';
-  const lucro=`<div class="card"><h3 style="margin-top:0">Valor líquido</h3><div class="rsl ${sobra<0?'neg':''}"><span>Valor líquido (estimado)</span><b>${sobra<0?'− ':''}${brl(Math.abs(sobra))}</b></div><div class="scroll"><table><tbody>${TR('Faturamento bruto',brl(bruto),1)}${TZ('Imposto ('+N(S.cfg.imposto)+'%)',imp)}${TZ('Comissões dos agentes',com)}${TZ('Repasse da equipe (10% e acessórios)',repasse)}${TZ('Cantor (couvert)',cantor)}${TR('Custo dos produtos vendidos','− '+brl(custo))}${TR('Total de deduções','− '+brl(ded),1)}${GC.map(([c,v])=>TR(h(c),'− '+brl(v))).join('')}${TR('Total de gastos','− '+brl(gTot),1)}</tbody></table></div><p class="sm" style="margin:8px 0 0">Valor líquido = faturamento bruto − deduções (com o custo dos produtos) − gastos.${compras?' Compras para o estoque ('+brl(compras)+') não entram aqui: o custo sai quando o produto é vendido.':''}</p>${semCusto?`<div class="note" style="margin-top:8px"><b>${semCusto} item(ns) vendido(s) sem preço de compra completo.</b> O valor líquido está maior do que o real. <button type="button" class="btn alt" data-noprt style="margin-top:6px" data-act="ir" data-t="custos" data-k="csub" data-s="precos">Preencher preços</button></div>`:''}${avulso&&custo?`<div class="note" style="margin-top:8px">Há ${brl(avulso)} de comida e bebida lançados como “Outro gasto”. Se for ingrediente de prato, está contando duas vezes: apague e lance em “Comprei para o estoque”.</div>`:''}${isGest()?'<button type="button" class="btn alt" data-noprt style="width:100%;margin-top:10px" data-act="irgastos">Abrir lista de gastos</button>':''}</div>`;
+  const lucro=`<div class="card"><h3 style="margin-top:0">Valor líquido</h3><div class="rsl ${sobra<0?'neg':''}"><span>Valor líquido (estimado)</span><b>${sobra<0?'− ':''}${brl(Math.abs(sobra))}</b></div><div class="scroll"><table><tbody>${TR('Faturamento bruto',brl(bruto),1)}${TZ('Imposto ('+N(S.cfg.imposto)+'%)',imp)}${TZ('Taxa da maquininha',maq)}${TZ('Comissões dos agentes',com)}${TZ('Repasse da equipe (10% e acessórios)',repasse)}${TZ('Cantor (couvert)',cantor)}${TR('Custo dos produtos vendidos','− '+brl(custo))}${perdas>0.004?TR('Perdas no estoque','− '+brl(perdas)):perdas<-0.004?TR('Sobra na contagem','+ '+brl(-perdas)):''}${TR('Total de deduções','− '+brl(ded),1)}${GC.map(([c,v])=>TR(h(c),'− '+brl(v))).join('')}${TZ('Salários (divididos por dia)',salarios)}${TR('Total de gastos','− '+brl(gTot),1)}</tbody></table></div><p class="sm" style="margin:8px 0 0">Valor líquido = faturamento bruto − deduções (com o custo dos produtos) − gastos.${salarios?' O salário de cada mês é dividido pelos dias, contando até hoje; o pagamento não é somado de novo.':''}${compras?' Compras para o estoque ('+brl(compras)+') não entram aqui: o custo sai quando o produto é vendido.':''}</p>${semCusto?`<div class="note" style="margin-top:8px"><b>${semCusto} item(ns) vendido(s) sem preço de compra completo.</b> O valor líquido está maior do que o real. <button type="button" class="btn alt" data-noprt style="margin-top:6px" data-act="ir" data-t="custos" data-k="csub" data-s="precos">Preencher preços</button></div>`:''}${avulso&&custo?`<div class="note" style="margin-top:8px">Há ${brl(avulso)} de comida e bebida lançados como “Outro gasto”. Se for ingrediente de prato, está contando duas vezes: apague e lance em “Comprei para o estoque”.</div>`:''}${semPrecoPerda?`<div class="note" style="margin-top:8px">${semPrecoPerda} perda(s) sem preço de compra ficaram de fora.</div>`:''}${isGest()?`<div data-noprt><p class="sm" style="margin:12px 0 4px"><b>Taxa da maquininha</b> (está no app ou no contrato da máquina)</p><div class="f"><div><label for="mq_d">Débito (%)</label><input id="mq_d" data-act="maqtx" data-k="deb" type="number" step="0.01" min="0" max="30" inputmode="decimal" value="${N(S.cfg.taxaDeb)||''}" placeholder="0"></div><div><label for="mq_c">Crédito (%)</label><input id="mq_c" data-act="maqtx" data-k="cred" type="number" step="0.01" min="0" max="30" inputmode="decimal" value="${N(S.cfg.taxaCred)||''}" placeholder="0"></div></div>${noCart>0.004&&!N(S.cfg.taxaDeb)&&!N(S.cfg.taxaCred)?`<div class="note">Passaram ${brl(noCart)} no cartão e a taxa está em zero.</div>`:''}</div>`:''}${isGest()&&nPerdas?'<button type="button" class="btn alt" data-noprt style="width:100%;margin-top:10px" data-act="ir" data-t="estoque" data-k="esub" data-s="baixa">Ver as perdas</button>':''}${isGest()?'<button type="button" class="btn alt" data-noprt style="width:100%;margin-top:10px" data-act="irgastos">Abrir lista de gastos</button>':''}</div>`;
   // comparação
   const d0=dt(ra),n=Math.round((dt(rb)-d0)/864e5)+1,pa=new Date(d0);pa.setDate(pa.getDate()-n);const pb=new Date(d0);pb.setDate(pb.getDate()-1);const pra=fmt(pa),prb=fmt(pb),fx=faixa();
   const prev=pra>=fx[0]?brutoDe(pra,prb):null;
@@ -903,7 +938,7 @@ function cardBaixa(ra,rb){
   const cl=Object.entries(cons).sort((a,b)=>b[1]-a[1]),sl=Object.entries(sab).sort((a,b)=>b[1]-a[1]);
   return `<div class="card"><h3 style="margin-top:0">Baixa de estoque por ficha técnica</h3>${cl.length?`<div class="scroll"><table><thead><tr><th>Item</th><th class="n">Usado</th><th class="n">Ainda tem</th></tr></thead><tbody>${cl.map(([id,q])=>{const e=S.est.find(x=>x.id===id);return `<tr><td>${h(e?e.nome:'Item removido')}</td><td class="n">${e?h(fq({...e,qtd:q})):q}</td><td class="n">${e?h(fq(e)):'—'}</td></tr>`}).join('')}</tbody></table></div>`:'<p class="sm">Nenhum item com receita foi lançado neste período.</p>'}<p class="sm" style="margin:6px 0 0">Conta só o que as receitas descontaram. Se a cozinha usar mais ou menos, acerte no estoque (+ Entrou ou − Saiu, com observação); fica tudo na auditoria.</p>${sl.length?`<h3>Drinks por sabor</h3><div class="scroll"><table><tbody>${sl.map(([n,q])=>`<tr><td>${h(n)}</td><td class="n">${q}×</td></tr>`).join('')}</tbody></table></div>`:''}</div>`;
 }
-function vBaixa(){const P=periodo();return P.sw+`<h2>Baixa do estoque · ${h(P.tit)}</h2>${bTag()}`+cardBaixa(P.ra,P.rb)}
+function vBaixa(){const P=periodo();return P.sw+`<h2>Baixa do estoque · ${h(P.tit)}</h2>${bTag()}`+cardBaixa(P.ra,P.rb)+cardPerdas(P.ra,P.rb)}
 /* ---------- valor líquido ---------- */
 const menuDe=id=>S.menu.find(i=>i.id===id);
 /* custo de um item vendido: pelo que ele gastou de verdade (já sem o que o cliente mandou tirar) */
@@ -1008,7 +1043,7 @@ function vRel(parte){
   ${S.barco==='ambos'?(()=>{const L=['gancho','caminante'].map(b=>[b,withB(b,()=>brutoDe(ra,rb))]),tt=L.reduce((a,x)=>a+x[1],0);return `<div class="card"><h3 style="margin-top:0">Valor bruto por barco</h3><div class="scroll"><table><tbody>${L.map(([b,v])=>TR(h(BARCOS[b]),brl(v))).join('')}${TR('Valor bruto dos 2 barcos',brl(tt),1)}<tr><td>Imposto (${N(S.cfg.imposto)}%)</td><td class="n neg">− ${brl(tt*N(S.cfg.imposto)/100)}</td></tr><tr class="barco"><th>Sobra depois do imposto</th><th class="n">${brl(tt-tt*N(S.cfg.imposto)/100)}</th></tr></tbody></table></div></div>`})():''}
   <div class="card"><h3 style="margin-top:0">Gastos do período</h3><div class="scroll"><table><tbody>
   ${gastosCat(GL).map(([c,v])=>TR(h(c),brl(v))).join('')||TR('Nenhum gasto lançado','—')}
-  ${TR('Total de gastos',brl(GL.reduce((a,x)=>a+x.valor,0)),1)}</tbody></table></div></div>
+  ${TR('Total de gastos',brl(GL.reduce((a,x)=>a+x.valor,0)),1)}</tbody></table></div><p class="sm" style="margin:8px 0 0">O que foi pago. No Valor líquido os salários entram divididos por dia e a compra para o estoque sai na venda.</p></div>
   ${per!=='dia'?cardDiaADia(ra,rb):''}`)}
   ${grupoRel('conf','Conferências e registros','Ticket, NSU, itens retirados e excluídos',`  ${X.rk}${(()=>{const L=S.lancAll.filter(l=>l.equipe&&!l.cancelado&&l.data>=ra&&l.data<=rb),g={};L.forEach(l=>{const o=g[l.nome]=g[l.nome]||{q:0,v:0};o.q+=l.qtd||1;o.v+=N(l.precoOriginal)*(l.qtd||1)});const tot=Object.values(g).reduce((a,x)=>a+x.v,0);
   return `<div class="card"><h3 style="margin-top:0">Consumo da equipe</h3>${L.length?`<div class="scroll"><table><tbody>${Object.entries(g).sort((a,b)=>b[1].q-a[1].q).map(([n,o])=>TR(o.q+'× '+h(n),o.v?brl(o.v):'—')).join('')}${tot?TR('Valor no cardápio',brl(tot),1):''}</tbody></table></div><p style="font-size:13px;color:var(--mut);margin:8px 0 0">Itens grátis da equipe, já descontados do estoque.</p>`:'<p class="empty">Nenhum gasto da equipe neste período.</p>'}</div>`})()}
@@ -1371,7 +1406,7 @@ function vEstObs(){
 const GCATS=['Alimentos e bebidas','Diesel','Gasolina','Gelo','Gás','Limpeza e descartáveis','Equipe','Cais e taxas','Manutenção','Divulgação','Outros'];
 /* junta o que foi lançado na aba Gastos com o que já existe em Manutenção e em Caixa (diárias) */
 function gastosDe(ra,rb){const meu=x=>S.barco==='ambos'||bd(x)===S.barco,on=d=>d>=ra&&d<=rb,L=[];
-  R.gas.filter(x=>meu(x)&&on(x.data)).forEach(x=>L.push({id:x.id,data:x.data,cat:x.categoria||'Outros',estId:x.estId||'',desc:x.desc||'',valor:N(x.valor),forma:x.forma||'',litros:N(x.litros),barco:bd(x),porNome:x.porNome||'',ts:x.ts||0}));
+  R.gas.filter(x=>meu(x)&&on(x.data)).forEach(x=>L.push({id:x.id,data:x.data,cat:x.categoria||'Outros',estId:x.estId||'',contaId:x.contaId||'',desc:x.desc||'',valor:N(x.valor),forma:x.forma||'',litros:N(x.litros),barco:bd(x),porNome:x.porNome||'',ts:x.ts||0}));
   (S.manu||[]).filter(meu).forEach(m=>(m.historico||[]).forEach(q=>{if(on(q.data)&&N(q.custo)>0)L.push({auto:'Manutenção',data:q.data,cat:'Manutenção',desc:m.nome+(q.obs?' · '+q.obs:''),valor:N(q.custo),barco:bd(m),porNome:q.porNome||'',ts:q.ts||0})}));
   Object.values(S.cxd).filter(d=>on(d.data)).forEach(d=>(d.mov||[]).forEach(q=>{if(q.tipo==='diaria')L.push({auto:'Caixa',data:d.data,cat:'Diárias',desc:q.desc||'',valor:N(q.valor),barco:bd(d),porNome:q.porNome||'',ts:q.ts||0})}));
   return L.sort((a,b)=>b.data.localeCompare(a.data)||b.ts-a.ts)}
@@ -1387,7 +1422,7 @@ function vGastos0(){const P=periodo(),L=gastosDe(P.ra,P.rb),tot=L.reduce((a,x)=>
   <div><label for="co_d">Data</label><input id="co_d" type="date" required value="${S.date}"></div>
   ${amb?`<div><label for="co_b">Embarcação</label><select id="co_b"><option value="gancho">Capitão Gancho</option><option value="caminante">Caminante</option></select></div>`:''}</div>
   <button class="btn" style="width:100%">Lançar compra</button></form>
-  <form id="fgasto" class="card"><h3 style="margin-top:0">Outro gasto</h3><p class="sm" style="margin:0 0 8px">Diesel, gasolina, gelo, gás, cais e o resto. Ingrediente e bebida: use o quadro de cima, senão conta duas vezes.</p><div class="f">
+  <form id="fgasto" class="card"><h3 style="margin-top:0">Outro gasto</h3><p class="sm" style="margin:0 0 8px">Diesel, gasolina, gelo, gás, cais e o resto. Ingrediente e bebida: use o quadro de cima, senão conta duas vezes. Salário: em Contas a pagar.</p><div class="f">
   <div style="grid-column:1/-1"><label for="ga_n">Descrição</label><input id="ga_n" required maxlength="120" autocomplete="off" placeholder="Ex.: diesel"></div>
   <div><label for="ga_v">Valor (R$)</label><input id="ga_v" required type="number" min="0.01" step="0.01" inputmode="decimal"></div>
   <div><label for="ga_c">Categoria</label><select id="ga_c">${GCATS.map(c=>`<option ${c==='Outros'?'selected':''}>${c}</option>`).join('')}</select></div>
@@ -1534,7 +1569,7 @@ function vContas(){const L=contasAb(),tot=L.reduce((a,c)=>a+N(c.valor),0),vc=L.f
   <form id="fconta" class="card"><h3 style="margin-top:0">Nova conta</h3><div class="f"><div style="grid-column:1/-1"><label for="ct_n">Descrição</label><input id="ct_n" required maxlength="120" autocomplete="off" placeholder="Ex.: marina, gelo, salário"></div>
   <div><label for="ct_v">Valor (R$)</label><input id="ct_v" required type="number" min="0.01" step="0.01" inputmode="decimal"></div><div><label for="ct_d">Vencimento</label><input id="ct_d" required type="date"></div>
   <div><label for="ct_c">Categoria</label><select id="ct_c">${GCATS.map(c=>`<option>${c}</option>`).join('')}</select></div>${amb?`<div><label for="ct_b">Embarcação</label><select id="ct_b"><option value="gancho">Capitão Gancho</option><option value="caminante">Caminante</option></select></div>`:''}
-  <label class="sw" style="grid-column:1/-1"><input id="ct_m" type="checkbox"><span>Repete todo mês</span></label></div><button class="btn" style="width:100%">Salvar conta</button></form>
+  <label class="sw" style="grid-column:1/-1"><input id="ct_m" type="checkbox"><span>Repete todo mês</span></label></div><p class="sm" style="margin:0 0 8px">Salário: categoria “Equipe” e “Repete todo mês”. Vencimento até o dia 15 paga o mês anterior.</p><button class="btn" style="width:100%">Salvar conta</button></form>
   ${pg.length?`<details class="card"><summary><b>Últimas pagas</b> ▾</summary>${pg.map(c=>`<div class="row" style="padding:8px 2px"><span class="grow"><b>${h(c.desc)}</b><small>paga em ${dBR(c.pagoEm)}${amb?' · '+h(BCURTO_(bd(c))):''}</small></span><span class="num">${brl(N(c.valorPago))}</span></div>`).join('')}<p class="sm" style="margin:8px 0 0">Pagou por engano? Exclua o gasto na aba Gastos e a conta volta para cá.</p></details>`:''}</div>`}
 /* ---------- Contagem do estoque ---------- */
 function vContagem(){const grupos=[...new Set([...GRUPOS,...GRUPOS_G,...S.est.map(e=>e.grupo)])].filter(g=>S.est.some(e=>e.grupo===g)),g=grupos.includes(S.ctg)?S.ctg:grupos[0];
@@ -1566,7 +1601,7 @@ function vPainel(){const P=periodo(),bs=meusB(),D=bs.map(b=>withB(b,()=>{const r
   return P.sw+cabDia('Painel do dono',P.per==='dia'?'':P.tit)+bTag()+`<div class="stack">
   <div class="card"><div class="rsl ${T.sobra<0?'neg':''}"><span>Sobrou (estimado)</span><b>${sinal(T.sobra)}</b></div><div class="scroll"><table><thead><tr><th></th>${D.map(x=>`<th class="n">${h(BCURTO_(x.b))}</th>`).join('')}${D.length>1?'<th class="n">Total</th>':''}</tr></thead><tbody>
   ${lin('Pessoas',x=>x.n)}${lin('Entrou',x=>brl(x.ent))}${lin('Descontos',x=>'− '+brl(x.ded))}${lin('Gastos',x=>'− '+brl(x.gas))}<tr class="barco"><th>Sobrou</th>${[...D,...(D.length>1?[T]:[])].map(x=>`<th class="n">${sinal(x.sobra)}</th>`).join('')}</tr></tbody></table></div>
-  <p class="sm" style="margin:8px 0 0">Descontos: imposto, comissões dos agentes, repasse da equipe, cantor e custo do que foi vendido. A compra para o estoque não entra em Gastos: o custo sai na venda. É a mesma conta do Relatório.</p>${D.length<2?'<button type="button" class="btn alt" data-noprt style="width:100%;margin-top:10px" data-act="barco" data-b="ambos">Ver os 2 barcos juntos</button>':''}</div>
+  <p class="sm" style="margin:8px 0 0">Descontos: imposto, maquininha, comissões dos agentes, repasse da equipe, cantor, custo do que foi vendido e perdas. Gastos: com os salários divididos por dia; a compra para o estoque sai na venda. É a mesma conta do Relatório.</p>${D.length<2?'<button type="button" class="btn alt" data-noprt style="width:100%;margin-top:10px" data-act="barco" data-b="ambos">Ver os 2 barcos juntos</button>':''}</div>
   <div class="card"><h3 style="margin-top:0">Precisa de atenção</h3>${A.length?A.map(x=>`<button type="button" class="btn alt" style="width:100%;text-align:left;justify-content:flex-start;margin-top:6px;${x.grave?'color:var(--red)':''}" data-act="ir" data-t="${x.tab}" ${x.k?`data-k="${x.k}" data-s="${x.s}"`:''}>${h(x.txt)}</button>`).join(''):'<p class="empty">Tudo em ordem.</p>'}</div>
   <div class="card"><h3 style="margin-top:0">Vagas nos próximos 7 dias</h3>${tabVagas(hoje(),7)}</div></div>`}
 /* ---------- Manutenção ---------- */
@@ -1851,7 +1886,7 @@ document.addEventListener('click',e=>{
   if(a==='reposcopy'){const bx=S.est.filter(i=>N(i.minimo)>0&&N(i.qtd)<=N(i.minimo));const txt='Lista de reposição · '+dBR(hoje())+'\n'+bx.map(i=>'• '+i.nome+': em estoque '+fq(i)+' · repor '+fq({...i,qtd:Math.max(0,N(i.minimo)*2-N(i.qtd))})).join('\n');(navigator.clipboard?navigator.clipboard.writeText(txt):Promise.reject()).then(()=>toast('Lista copiada'),()=>{S.reposTxt=txt;render();toast('Selecione e copie o texto exibido')});return}
   if(a==='eo_ok'||a==='eo_so'){const P=S.eobs;if(!P)return;const desc=a==='eo_ok'?P.desc:[];t.disabled=true;
     const ds=desc.map(r=>{const e=S.est.find(x=>x.id===r.estId)||{};return{estId:r.estId,nome:e.nome||'',qtd:+N(r.qtd).toFixed(3),un:e.unidade||''}});
-    w(async()=>{const baixa={};desc.forEach(r=>{baixa[r.estId]=(baixa[r.estId]||0)-N(r.qtd)});await mover(baixa);
+    w(async()=>{const baixa={};desc.forEach(r=>{baixa[r.estId]=(baixa[r.estId]||0)-N(r.qtd)});await mover(baixa);await Promise.all(desc.map(r=>anotaPerda(r.estId,r.qtd,'ocorrencia',P.txt)));
       await db.collection('estobs').add({ts:Date.now(),data:S.date,barco:S.barco||null,txt:P.txt.slice(0,400),desc:ds,descontou:desc.length>0,por:S.uid||null,porNome:S.name||''});
       audit('estoque','Observação: '+P.txt+(desc.length?' · descontou '+ds.map(r=>r.nome+' '+r.qtd+r.un).join(', '):' · só registrou'));S.eobs=null},desc.length?'Descontado do estoque':'Observação registrada').then(()=>render());return}
   if(a==='rcat'){S.rcat=t.dataset.c;render();return}
@@ -1869,6 +1904,7 @@ document.addEventListener('click',e=>{
   if(a==='irseg'){S.tab='ajustes';S.sub='seguranca';render();return}
   if(a==='chkdel'){if(t.dataset.ok){w(()=>db.doc('config/saida').set({...(S.saida||{}),itens:saidaItens().filter(i=>i.k!==id)}),'Item removido')}else{t.dataset.ok=1;t.textContent='Remover?'}return}
   if(a==='gsub'){S.gsub=t.dataset.s;render();return}
+  if(a==='perdaign'){const ids=String(t.dataset.ids||'').split(','),x=(S.perdas||[]).find(p=>p.id===ids[0]);if(!x)return;audit('estoque',(t.dataset.v?'Marcou que não foi perda: ':'Voltou a contar como perda: ')+(S.est.find(e=>e.id===x.estId)?.nome||''));w(()=>Promise.all(ids.map(i=>db.doc('perdas/'+i).update({ignorada:!!t.dataset.v}))),t.dataset.v?'Não conta mais como perda':'Voltou a contar');return}
   if(a==='ctg'){S.ctg=t.dataset.s;render();return}
   if(a==='ir'){S.tab=t.dataset.t;S.open=null;if(t.dataset.k)S[t.dataset.k]=t.dataset.s;render();window.scrollTo(0,0);return}
   if(a==='msug'){const b=S.barco;if(b==='ambos')return;w(()=>Promise.all(MSUG.map(([nome,categoria,intervalo],i)=>db.doc('manutencoes/sug_'+b+'_'+i).set({nome,categoria,intervalo,ultima:'',barco:b,historico:[],estimado:true,ts:Date.now()+i}))),'Lista adicionada');audit('manutencao','Usou a lista sugerida');return}
@@ -1911,7 +1947,7 @@ document.addEventListener('click',e=>{
   if(a==='rmpag'){S.draft.pag.splice(+t.dataset.ix,1);if(!S.draft.pag.length)S.draft.pag.push({forma:'Pix',valor:0});render()}
   if(a==='resto'){const c=calcDraft(S.draft);if(c.falta>0.005){const last=S.draft.pag[S.draft.pag.length-1];if(N(last.valor))S.draft.pag.push({forma:'Crédito',valor:+c.falta.toFixed(2)});else last.valor=+c.falta.toFixed(2);render()}else toast('Nada em falta')}
   if(a==='fdel'){if(t.dataset.ok){w(async()=>{await db.doc('funcionarios/'+id).update({ativo:false});if(S.equipe[S.date]){const e=equipeDe(S.date);await db.doc('equipeDia/'+cxId(S.date)).set({barco:barcoAtual(),data:S.date,taxa:e.taxa.filter(x=>x!==id),acess:e.acess.filter(x=>x!==id),doces:e.doces.filter(x=>x!==id)})}},'Funcionário removido')}else{t.dataset.ok=1;t.textContent='Remover?';setTimeout(()=>{if(t.isConnected){delete t.dataset.ok;t.textContent='✕'}},3000)}}
-  if(a==='eent'||a==='esai'){const i=S.est.find(x=>x.id===id),inp=document.querySelector(`[data-eq="${CSS.escape(id)}"]`),v=N(inp?.value);if(!i||!v){toast('Informe a quantidade');return}let nq=N(i.qtd)+(a==='eent'?v:-v);if(a==='esai'&&nq<0){toast('Saída maior que o saldo. Estoque zerado.');nq=0}{const ob=document.querySelector(`[data-eo="${CSS.escape(id)}"]`)?.value.trim();audit('estoque',(a==='eent'?'Entrou ':'Saiu ')+fq({...i,qtd:v})+' de '+i.nome+' (tinha '+fq(i)+')'+(ob?' · '+ob:''))}w(()=>mover({[id]:+(nq-N(i.qtd)).toFixed(3)}),a==='eent'?'Entrada lançada':'Saída lançada')}
+  if(a==='eent'||a==='esai'){const i=S.est.find(x=>x.id===id),inp=document.querySelector(`[data-eq="${CSS.escape(id)}"]`),v=N(inp?.value);if(!i||!v){toast('Informe a quantidade');return}let nq=N(i.qtd)+(a==='eent'?v:-v);if(a==='esai'&&nq<0){toast('Saída maior que o saldo. Estoque zerado.');nq=0}{const ob=document.querySelector(`[data-eo="${CSS.escape(id)}"]`)?.value.trim();audit('estoque',(a==='eent'?'Entrou ':'Saiu ')+fq({...i,qtd:v})+' de '+i.nome+' (tinha '+fq(i)+')'+(ob?' · '+ob:''))}const saiu=a==='esai'?+(N(i.qtd)-nq).toFixed(3):0,obs=document.querySelector(`[data-eo="${CSS.escape(id)}"]`)?.value.trim();w(()=>Promise.all([mover({[id]:+(nq-N(i.qtd)).toFixed(3)}),saiu>0?anotaPerda(id,saiu,'saiu',obs):null]),a==='eent'?'Entrada lançada':'Saída lançada')}
   if(a==='edel'){if(t.dataset.ok){w(()=>db.doc('estoque/'+id).delete(),'Item removido')}else{t.dataset.ok=1;t.textContent='Remover?';setTimeout(()=>{if(t.isConnected){delete t.dataset.ok;t.textContent='✕'}},3000)}}
   if(a==='pronto'||a==='desfaz'){const ids=(t.dataset.ids||'').split(',').filter(Boolean),ok=a==='pronto';t.disabled=true;w(async()=>{for(const x of ids){const l=S.lanc.find(y=>y.id===x);let ex={};
     if(l&&(l.estoqueUsado||[]).length){if(ok&&l.estDescontado===false){await mover(Object.fromEntries(l.estoqueUsado.map(r=>[r.estId,-N(r.qtd)*(l.qtd||1)])));ex={estDescontado:true}}}
@@ -1966,7 +2002,7 @@ document.addEventListener('change',e=>{
   if(a==='fmt'){audit('config','Formato de impressão: '+t.value);w(()=>db.doc('config/impressao').set({formato:t.value}),'Formato de impressão salvo');return}
   if(a==='divn'){S.divN=Math.max(1,Math.floor(N(t.value))||1);document.activeElement?.blur();render();return}
   if(a==='dmin'){const v=Math.max(0,N(t.value));w(()=>db.doc('config/saida').set({...(S.saida||{}),['die_'+id]:v}),'Aviso salvo');return}
-  if(a==='ccont'){const e=S.est.find(x=>x.id===id);if(!e||t.value==='')return;const q=+(N(t.value)*FAT(e.unidade)).toFixed(3),dif=+(q-NS(e.qtd)).toFixed(3);w(()=>Promise.all([dif?mover({[id]:dif}):null,db.doc('estoque/'+id).update({contadoEm:Date.now(),contadoPor:S.name||''})]),e.nome+': '+fq({...e,qtd:q}));audit('estoque','Contagem de '+e.nome+': era '+fq(e)+', ficou '+fq({...e,qtd:q}));return}
+  if(a==='ccont'){const e=S.est.find(x=>x.id===id);if(!e||t.value==='')return;const q=+(N(t.value)*FAT(e.unidade)).toFixed(3),dif=+(q-NS(e.qtd)).toFixed(3);/* a primeira contagem só acerta o número: perda ou sobra vale a partir da segunda */const ant=e.contadoEm?fmt(new Date(e.contadoEm)):'',anota=!!dif&&((!!ant&&ant<hoje())||e.perdaDia===hoje());w(()=>Promise.all([dif?mover({[id]:dif}):null,db.doc('estoque/'+id).update({contadoEm:Date.now(),contadoPor:S.name||'',...(anota?{perdaDia:hoje()}:{})}),anota?anotaPerda(id,-dif,'contagem','',hoje()):null]),e.nome+': '+fq({...e,qtd:q}));audit('estoque','Contagem de '+e.nome+': era '+fq(e)+', ficou '+fq({...e,qtd:q}));return}
   if(a==='cmin'){const e=S.est.find(x=>x.id===id);if(!e)return;const q=+(N(t.value)*FAT(e.unidade)).toFixed(3);w(()=>db.doc('estoque/'+id).update({minimo:q}),'Mínimo salvo');audit('estoque','Mínimo de '+e.nome+': '+fq({...e,qtd:q}));return}
   if(a==='pcq'||a==='pcv'){const e=S.est.find(x=>x.id===id);if(!e)return;const v=t.value===''?null:Math.max(0,N(t.value));w(()=>db.doc('estoque/'+id).update(a==='pcq'?{pcQtd:v==null?null:+(v*FAT(e.unidade)).toFixed(3)}:{pcValor:v}),'Preço salvo');if(a==='pcv')audit('preco_compra',e.nome+': pacote por '+(v==null?'(vazio)':brl(v)));return}
   if(a==='chk'){const i=saidaItens().find(x=>x.k===id),b=S.barco,d=S.date;if(!i||b==='ambos')return;const ok=t.checked;t.blur();w(()=>db.doc('checklist/'+d+'_'+b+'_'+id).set({barco:b,data:d,item:i.n,ok,por:S.uid||null,porNome:S.name||'',ts:Date.now()}));return}
@@ -1983,6 +2019,7 @@ document.addEventListener('change',e=>{
   if(a==='recobs'){const it=S.menu.find(x=>x.id===id);if(it){S.ropen=id;audit('receita','Observação da receita de '+it.nome+': '+(t.value.trim()||'(vazia)'));w(()=>db.doc('cardapio/'+id).update({recObs:t.value.trim()}),'Observação salva')}return}
   if(a==='rec'){const q=x=>document.querySelector(`[data-act=rec][data-p=${x}][data-id="${CSS.escape(id)}"]`),est=q('e')?.value,qt=N(q('q')?.value);w(()=>db.doc('cardapio/'+id).update({consumo:est?[{estId:est,qtd:qt}]:[]}),'Gasto do estoque salvo');return}
   if(a==='imposto')audit('imposto','Imposto: '+t.value+'%');
+  if(a==='maqtx'){const k=t.dataset.k==='deb'?'taxaDeb':'taxaCred';S.cfg={...S.cfg,[k]:Math.min(30,N(t.value))};w(()=>db.doc('config/maquininha').set({deb:N(S.cfg.taxaDeb),cred:N(S.cfg.taxaCred)}),'Taxa da maquininha salva');audit('imposto','Maquininha: débito '+N(S.cfg.taxaDeb)+'% · crédito '+N(S.cfg.taxaCred)+'%');return}
   if(a==='imposto')w(()=>db.doc('config/fiscal').set({imposto:Math.min(100,N(t.value))}),'Imposto salvo');
   if(a==='mint'){const m=S.manu.find(x=>x.id===id);audit('manutencao','Intervalo de '+(m?.nome||id)+': '+t.value+' dias');w(()=>db.doc('manutencoes/'+id).update({intervalo:N(t.value),estimado:false}),'Intervalo salvo');return}
   if(a==='emin'||a==='epor'){audit('estoque',(a==='emin'?'Mínimo':'Porção')+' de '+(S.est.find(x=>x.id===id)?.nome||id)+': '+t.value)}
@@ -2106,6 +2143,8 @@ async function boot(){
   if(S.owner)db.collection('auditoria').orderBy('ts','desc').limit(400).onSnapshot(s=>{S.aud=list(s);if(S.tab==='ajustes'&&S.sub==='auditoria')render()},()=>{});
   db.doc('config/impressao').onSnapshot(s=>{if(s.exists)S.cfg={...S.cfg,fmt:s.data().formato};render()},()=>{});
   db.doc('config/fiscal').onSnapshot(s=>{if(s.exists)S.cfg={...S.cfg,imposto:s.data().imposto};render()},()=>{});
+  db.doc('config/maquininha').onSnapshot(s=>{if(s.exists){const d=s.data();S.cfg={...S.cfg,taxaDeb:d.deb,taxaCred:d.cred}}render()},()=>{});
+  db.collection('perdas').onSnapshot(s=>{S.perdas=list(s);if(['painel','estoque','relatorio'].includes(S.tab))render()},()=>{});
   db.doc('config/geral').onSnapshot(s=>{if(s.exists)S.cfg={...S.cfg,...s.data()};render()},()=>{});
   db.collection('cardapio').onSnapshot(s=>{S.menu=list(s);render()},()=>{});
   db.collection('vendedores').orderBy('nome').onSnapshot(s=>{S.vend=list(s);render()},()=>{});
@@ -2117,7 +2156,7 @@ async function boot(){
   db.collection('estobs').orderBy('ts','desc').limit(60).onSnapshot(s=>{S.estobs=list(s);if(S.tab==='estoque'&&S.esub==='obs')render()},()=>{});
   db.collection('diesel').onSnapshot(s=>{S.diesel=list(s);if(['painel','estoque'].includes(S.tab))render()},()=>{});
   db.collection('conferencia').onSnapshot(s=>{S.conf=list(s);if(['painel','relatorio'].includes(S.tab))render()},()=>{});
-  db.collection('contas').onSnapshot(s=>{S.contas=list(s);if(['painel','gastos'].includes(S.tab))render()},()=>{});
+  db.collection('contas').onSnapshot(s=>{S.contas=list(s);if(['painel','gastos','relatorio'].includes(S.tab))render()},()=>{});
   db.collection('saldo').onSnapshot(s=>{S.saldo=list(s);somaEstoque();render()},()=>{});
   db.collection('estoque').onSnapshot(s=>{S.estBase=list(s).sort((a,b)=>(a.ordem||0)-(b.ordem||0));somaEstoque();render()},()=>{});
   db.collection('funcionarios').onSnapshot(s=>{R.func=list(s).sort((a,b)=>(a.ordem||0)-(b.ordem||0));deriva();render()},()=>{});
