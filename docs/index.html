@@ -534,7 +534,7 @@ main>.empty,.card>.empty{text-align:center;padding:22px 14px;margin:0}
 .crow small{display:block;color:var(--mut);font-size:13px}
 .crow .cq{text-align:right;font-size:20px;font-weight:700;font-variant-numeric:tabular-nums;white-space:nowrap}
 .crow .cq.z{color:var(--mut);font-weight:600}
-.crow .cb{grid-column:1/-1;display:grid;grid-template-columns:minmax(7em,1fr) auto auto;gap:6px}
+.crow .cb{grid-column:1/-1;display:flex;flex-wrap:wrap;gap:6px}.crow .cb input{flex:1 1 7em;width:auto}
 .crow .cb .btn{padding:8px 13px;min-height:44px;font-size:14px}
 .crow details{grid-column:1/-1}.crow summary{cursor:pointer;font-size:13px;color:var(--mut);padding:4px 0}
 .crow details>div{display:flex;gap:6px;flex-wrap:wrap;margin-top:6px}
@@ -547,7 +547,7 @@ main>.empty,.card>.empty{text-align:center;padding:22px 14px;margin:0}
   .acoes .ib{min-height:40px;min-width:40px;padding:0 10px}.acoes .ib span,.acoes kbd{display:none}
   .acoes .date{flex-basis:100%}.acoes .date input{padding:7px 10px;font-size:14px}
   .kpis{margin-top:10px}header .kpi span{line-height:1.3;display:block}
-  .crow .cb{grid-template-columns:1fr 1fr}.crow .cb input{grid-column:1/-1}
+  .crow .cb input{flex-basis:100%}.crow .cb .btn{flex:1 1 auto}
   #paleta{padding:12px}
 }
 @media print{.buscac,.pula{display:none!important}}
@@ -634,6 +634,7 @@ function deriva(b){
   S.func=R.func.filter(f);
   const ob=a=>{const o={};a.filter(f).forEach(x=>{o[amb?x.id:x.data]=x});return o};
   S.equipe=ob(R.equipe);S.cxd=ob(R.cxd);
+  somaEstoque(b);
 }
 function withB(b,fn){const old=S.barco;S.barco=b;deriva(b);try{return fn()}finally{S.barco=old;deriva(old)}}
 function cols(fn){
@@ -833,7 +834,7 @@ function paletaItens(){const tem=t=>S.tabs.some(x=>x[0]===t),L=[],ad=(g,ic,n,d,g
   if(isGest()){sb('estoque','esub',ESUBS,'Estoque');sb('relatorio','rsub',RSUBS,'Relatórios');sb('gastos','gsub',[['contas','Contas a pagar']],'Gastos');sb('custos','csub',[['pratos','Custo dos pratos'],['precos','Preços de compra']],'Custos')}
   if(tem('comandas'))paxDia().forEach(p=>ad('Comandas de '+dm(S.date),'comandas','Comanda '+numDe(p)+' · '+(p.nome||''),brl(comanda(p).total)+(p.comandaPaga?' · paga':' · aberta'),()=>{S.tab='comandas';S.open=p.id}));
   if(tem('reservas')){const eu=minhaV();S.res.filter(x=>papel()!=='vendedor'||x.vendedorId===eu).sort((a,b)=>b.data.localeCompare(a.data)).forEach(x=>ad('Vouchers','reservas','Voucher '+(x.voucher||'')+' · '+(x.nome||''),dBR(x.data)+' · '+N(x.pessoas)+' pessoa(s)',()=>{S.tab='reservas';S.vdia=x.data},x.telefone))}
-  if(tem('estoque'))S.est.forEach(e=>ad('Produtos do estoque','estoque',e.nome,'no barco '+fq(e)+' · em casa '+fq({...e,qtd:e.casa}),()=>{S.tab='estoque';S.esub=GRUPOS_G.includes(e.grupo)?'geral':'estoque';S.fq=e.nome},e.grupo));
+  if(tem('estoque'))S.est.forEach(e=>ad('Produtos do estoque','estoque',e.nome,'Gancho '+fq({...e,qtd:e.qg})+' · Caminante '+fq({...e,qtd:e.qc})+' · casa '+fq({...e,qtd:e.casa}),()=>{S.tab='estoque';S.esub=GRUPOS_G.includes(e.grupo)?'geral':'estoque';S.fq=e.nome},e.grupo));
   if(isGest())S.menu.filter(i=>i.ativo!==false&&vejo(i)).forEach(i=>ad('Cardápio','cozinha',i.nome,brl(i.preco),()=>{S.tab='custos';S.csub='pratos';S.fq=i.nome},i.categoria));
   if(tem('vendedores'))S.vend.forEach(v=>ad('Agentes','vendedores',v.nome,'',()=>{S.tab='vendedores';S.fq=v.nome}));
   if(tem('manutencao'))(S.manu||[]).filter(m=>meusB().includes(bd(m))).forEach(m=>ad('Manutenção','manutencao',m.nome,manuSt(m).txt,()=>{S.tab='manutencao'}));
@@ -1639,25 +1640,25 @@ function avisoSenhas(){if(papel()!=='admin')return '';const n=Object.keys(DEFSEN
 const TODOSG=()=>[...new Set([...GRUPOS,...GRUPOS_G,...S.est.map(e=>e.grupo)])];
 const UC=u=>u==='g'?'kg':u==='ml'?'litros':u==='un'?'unidades':'pacotes';
 function vCasa(){const tem=S.est.filter(e=>N(e.casa)>0),so=!!S.casaSo&&tem.length>0,val=tem.reduce((a,e)=>a+(precoUn(e)||0)*N(e.casa),0),sp=tem.filter(e=>precoUn(e)==null).length;
-  const lev=S.est.filter(e=>N(e.minimo)>0&&N(e.qtd)<=N(e.minimo)&&N(e.casa)>0);
-  const row=e=>{const id=h(e.id),u=UC(e.unidade);return `<div class="crow" data-f="${h(e.nome+' '+e.grupo)}"><span><b>${h(e.nome)}</b><small>no barco: ${h(fq(e))}</small></span><span class="cq ${N(e.casa)>0?'':'z'}">${h(fq({...e,qtd:e.casa}))}</span>
-  <div class="cb"><input data-cq="${id}" type="number" min="0" step="any" inputmode="decimal" placeholder="Quanto (${u})" aria-label="Quantidade de ${h(e.nome)} em ${u}"><button type="button" class="btn alt" data-act="casa" data-v="chegou" data-id="${id}">+ Chegou</button><button type="button" class="btn alt" data-act="casa" data-v="levar" data-id="${id}">Levar pro barco</button></div>
-  <details><summary>Contei, voltou do barco ou estragou</summary><div><button type="button" class="btn alt" data-act="casa" data-v="contei" data-id="${id}">Contei: tem isso</button><button type="button" class="btn alt" data-act="casa" data-v="voltou" data-id="${id}">Voltou do barco</button><button type="button" class="btn alt" style="color:var(--red)" data-act="casa" data-v="perdeu" data-id="${id}">Estragou ou perdeu</button></div></details></div>`};
-  return `<h2>Estoque casa</h2><p class="sm" style="margin:-6px 0 14px;max-width:70ch">O que fica guardado em casa. “Levar pro barco” tira daqui e soma no estoque do barco.</p>
+  const amb=S.barco==='ambos',lev=amb?[]:S.est.filter(e=>N(e.minimo)>0&&N(e.qtd)<=N(e.minimo)&&N(e.casa)>0),bs=meusB();
+  const row=e=>{const id=h(e.id),u=UC(e.unidade);return `<div class="crow" data-f="${h(e.nome+' '+e.grupo)}"><span><b>${h(e.nome)}</b><small>Gancho: ${h(fq({...e,qtd:e.qg}))} · Caminante: ${h(fq({...e,qtd:e.qc}))}</small></span><span class="cq ${N(e.casa)>0?'':'z'}">${h(fq({...e,qtd:e.casa}))}</span>
+  <div class="cb"><input data-cq="${id}" type="number" min="0" step="any" inputmode="decimal" placeholder="Quanto (${u})" aria-label="Quantidade de ${h(e.nome)} em ${u}"><button type="button" class="btn alt" data-act="casa" data-v="chegou" data-id="${id}">+ Chegou</button>${bs.map(b=>`<button type="button" class="btn alt" data-act="casa" data-v="levar" data-b="${b}" data-id="${id}">Levar pro ${b==='caminante'?'Caminante':'Gancho'}</button>`).join('')}</div>
+  <details><summary>Contei, voltou do barco ou estragou</summary><div><button type="button" class="btn alt" data-act="casa" data-v="contei" data-id="${id}">Contei: tem isso</button>${bs.map(b=>`<button type="button" class="btn alt" data-act="casa" data-v="voltou" data-b="${b}" data-id="${id}">Voltou do ${b==='caminante'?'Caminante':'Gancho'}</button>`).join('')}<button type="button" class="btn alt" style="color:var(--red)" data-act="casa" data-v="perdeu" data-id="${id}">Estragou ou perdeu</button></div></details></div>`};
+  return `<h2>Estoque casa</h2><p class="sm" style="margin:-6px 0 14px;max-width:70ch">O que fica guardado em casa. É uma casa só para os dois barcos. “Levar” tira daqui e soma no barco escolhido.</p>
   <div class="mini"><div><b>${tem.length} de ${S.est.length}</b><span>produtos em casa</span></div><div><b>${brl(val)}</b><span>${sp?'valor · '+sp+' sem preço':'valor guardado'}</span></div></div>
-  ${lev.length?`<div class="note"><b>Levar para o barco:</b> ${lev.map(e=>h(e.nome)+' (tem '+h(fq({...e,qtd:e.casa}))+' em casa)').join(', ')}</div>`:''}
+  ${lev.length?`<div class="note"><b>Levar para o ${h(BCURTO_(barcoAtual()))}:</b> ${lev.map(e=>h(e.nome)+' (tem '+h(fq({...e,qtd:e.casa}))+' em casa)').join(', ')}</div>`:''}
   ${cBusca('Buscar produto')}
   ${tem.length?`<div class="chips"><button type="button" class="${so?'':'on'}" data-act="casaso" data-v="">Todos</button><button type="button" class="${so?'on':''}" data-act="casaso" data-v="1">Só o que tem em casa</button></div>`:''}
   <div class="stack" style="max-width:none">${TODOSG().map(g=>{const l=S.est.filter(e=>e.grupo===g&&(!so||N(e.casa)>0));return l.length?`<div class="card" data-fg><h3 style="margin-top:0">${h(g)}</h3><div class="cg">${l.map(row).join('')}</div></div>`:''}).join('')}
   <form id="flista" class="card" style="max-width:860px"><h3 style="margin-top:0">Adicionar produtos que faltam</h3><label for="fl_t">Um produto por linha</label><textarea id="fl_t" rows="5" required placeholder="Rum&#10;Leite de coco&#10;Pimenta-do-reino"></textarea>
   <div class="f" style="margin-top:12px"><div><label for="fl_u">Medida</label><select id="fl_u"><option value="un">Unidade</option><option value="g">Quilo ou grama</option><option value="ml">Litro ou ml</option><option value="pacote">Pacote</option></select></div><div><label for="fl_g">Grupo</label><select id="fl_g">${TODOSG().map(g=>`<option>${h(g)}</option>`).join('')}</select></div></div>
-  <button class="btn" style="width:100%">Adicionar à lista</button><p class="sm" style="margin:8px 0 0">Entram com zero, em casa e no barco. O que já existe não repete.</p></form></div>`}
-async function moveCasa(v,id){const e=S.est.find(x=>x.id===id),inp=document.querySelector(`[data-cq="${CSS.escape(id)}"]`);if(!e||!inp)return;
+  <button class="btn" style="width:100%">Adicionar à lista</button><p class="sm" style="margin:8px 0 0">Entram com zero, em casa e nos dois barcos. O que já existe não repete.</p></form></div>`}
+async function moveCasa(v,id,b){b=b||barcoAtual();const nb=BCURTO_(b);const e=S.est.find(x=>x.id===id),inp=document.querySelector(`[data-cq="${CSS.escape(id)}"]`);if(!e||!inp)return;
   if(inp.value===''){toast('Digite a quantidade de '+e.nome);inp.focus();return}
   const q=+(N(inp.value)*FAT(e.unidade)).toFixed(3),c=NS(e.casa),C='casa_'+id,qt=n=>fq({...e,qtd:n});if(v!=='contei'&&!(q>0)){toast('Digite uma quantidade maior que zero');inp.focus();return}
-  if((v==='levar'||v==='perdeu')&&q>c+0.0005){toast('Em casa só tem '+qt(c)+' de '+e.nome);return}if(v==='voltou'&&q>N(e.qtd)+0.0005){toast('No barco só tem '+qt(e.qtd)+' de '+e.nome);return}
-  const M={chegou:{[C]:q},levar:{[C]:-q,[id]:q},voltou:{[C]:q,[id]:-q},perdeu:{[C]:-q},contei:{[C]:+(q-c).toFixed(3)}}[v],T={chegou:'Chegou em casa: ',levar:'Foi para o barco: ',voltou:'Voltou para casa: ',perdeu:'Perda em casa: ',contei:'Em casa tem: '}[v]+qt(q)+' de '+e.nome;
-  const ok=await w(()=>Promise.all([mover(M),v==='perdeu'?anotaPerda(id,q,'saiu','em casa'):null]),T);if(ok)audit('estoque',T+' (tinha '+qt(c)+' em casa)')}
+  if((v==='levar'||v==='perdeu')&&q>c+0.0005){toast('Em casa só tem '+qt(c)+' de '+e.nome);return}if(v==='voltou'&&q>N(qBarco(e,b))+0.0005){toast('No '+nb+' só tem '+qt(qBarco(e,b))+' de '+e.nome);return}
+  const M={chegou:{[C]:q},levar:{[C]:-q,[id]:q},voltou:{[C]:q,[id]:-q},perdeu:{[C]:-q},contei:{[C]:+(q-c).toFixed(3)}}[v],T={chegou:'Chegou em casa: ',levar:'Foi para o '+nb+': ',voltou:'Voltou do '+nb+' para casa: ',perdeu:'Perda em casa: ',contei:'Em casa tem: '}[v]+qt(q)+' de '+e.nome;
+  const ok=await w(()=>Promise.all([mover(M,b),v==='perdeu'?anotaPerda(id,q,'saiu','em casa'):null]),T);if(ok)audit('estoque',T+' (tinha '+qt(c)+' em casa)')}
 /* ---------- contagem do estoque ----------
    Nunca regravamos o saldo: cada aparelho guarda só o quanto ELE somou ou tirou de cada item
    (documento saldo/<item>_<aparelho>). Assim um celular sem Wi-Fi não apaga a baixa dos outros.
@@ -1667,15 +1668,21 @@ let contador=null;
 const NS=v=>Number(v)||0; // com sinal: N() transforma negativo em zero
 function meuContador(){if(contador)return contador;try{contador=JSON.parse(localStorage.getItem('escuna_contador'))}catch(e){}
   if(!contador||!contador.id)contador={id:Date.now().toString(36)+Math.random().toString(36).slice(2,8),t:{}};return contador}
-async function mover(mudancas){const G=[];
-  for(const[estId,v] of Object.entries(mudancas)){if(!NS(v))continue;
+/* cada barco tem o seu saldo: <item> é do Capitão Gancho, cam_<item> do Caminante, casa_<item> da casa */
+async function mover(mudancas,b){const G=[];b=b||barcoAtual();
+  for(const[k,v] of Object.entries(mudancas)){if(!NS(v))continue;const estId=b==='caminante'&&!k.startsWith('casa_')?'cam_'+k:k;
     try{contador=JSON.parse(localStorage.getItem('escuna_contador'))||contador}catch(e){}
     const c=meuContador(),d=+(NS(c.t[estId])+NS(v)).toFixed(3);c.t[estId]=d;
     try{localStorage.setItem('escuna_contador',JSON.stringify(c))}catch(e){}
     G.push(db.doc('saldo/'+estId+'_'+c.id).set({estId,d,ts:Date.now()}))}
   await Promise.all(G)}
-function somaEstoque(){const t={};(S.saldo||[]).forEach(x=>{t[x.estId]=(t[x.estId]||0)+NS(x.d)});
-  S.est=(S.estBase||[]).map(e=>({...e,qtd:+(N(e.qtd)+(t[e.id]||0)).toFixed(3),casa:+(t['casa_'+e.id]||0).toFixed(3)}))}
+/* qg, qc = quanto tem em cada barco; qtd = o do barco aberto (com "Os 2", a soma) */
+function somaEstoque(b){b=b||S.barco||'gancho';const cam=b==='caminante',amb=b==='ambos',t={};(S.saldo||[]).forEach(x=>{t[x.estId]=(t[x.estId]||0)+NS(x.d)});
+  S.est=(S.estBase||[]).map(e=>{const qg=+(N(e.qtd)+(t[e.id]||0)).toFixed(3),qc=+(N(e.qtd)+(t['cam_'+e.id]||0)).toFixed(3);
+    return{...e,qg,qc,qtd:cam?qc:amb?+(N(qg)+N(qc)).toFixed(3):qg,casa:+(t['casa_'+e.id]||0).toFixed(3),...(cam?{minimo:N(e.minimo_cam),contadoEm:e.contadoEm_cam,contadoPor:e.contadoPor_cam,perdaDia:e.perdaDia_cam}:{})}})}
+/* nome do campo que é separado por barco */
+const cpB=k=>barcoAtual()==='caminante'?k+'_cam':k;
+const qBarco=(e,b)=>b==='caminante'?e.qc:e.qg;
 /* ---------- Lotação e vagas ---------- */
 const DOIS=['gancho','caminante'],meusB=()=>S.barco==='ambos'?DOIS:[S.barco||'gancho'];
 const LOT_PADRAO={gancho:95,caminante:150};
@@ -1730,7 +1737,7 @@ function vContas(){const L=contasAb(),tot=L.reduce((a,c)=>a+N(c.valor),0),vc=L.f
 /* ---------- Contagem do estoque ---------- */
 function vContagem(){const grupos=[...new Set([...GRUPOS,...GRUPOS_G,...S.est.map(e=>e.grupo)])].filter(g=>S.est.some(e=>e.grupo===g)),g=grupos.includes(S.ctg)?S.ctg:grupos[0];
   const hj=e=>e.contadoEm&&fmt(new Date(e.contadoEm))===hoje(),n=S.est.filter(hj).length,mi=S.est.filter(e=>N(e.minimo)>0).length;
-  return `<h2>Contagem do barco</h2><div class="card"><div class="rsl"><span>Itens contados hoje</span><b>${n} / ${S.est.length}</b></div><p class="sm" style="margin:0">Digite o que você contou e passe para o próximo: salva sozinho e a quantidade vira essa. O mínimo é quando o sistema avisa para comprar (${mi} de ${S.est.length} preenchidos). O que está em casa se conta em “Estoque casa”.</p></div>
+  return `<h2>Contagem do ${h(BCURTO_(barcoAtual()))}</h2><div class="card"><div class="rsl"><span>Itens contados hoje</span><b>${n} / ${S.est.length}</b></div><p class="sm" style="margin:0">Digite o que você contou e passe para o próximo: salva sozinho e a quantidade vira essa. O mínimo é quando o sistema avisa para comprar (${mi} de ${S.est.length} preenchidos). O que está em casa se conta em “Estoque casa”.</p></div>
   <div class="rtabs" role="tablist" style="grid-template-columns:repeat(auto-fit,minmax(8em,1fr));margin-top:12px">${grupos.map(x=>`<button type="button" role="tab" aria-selected="${x===g}" data-act="ctg" data-s="${h(x)}" class="${x===g?'on':''}">${h(x)}</button>`).join('')}</div>
   ${cBusca('Buscar produto')}<div class="card">${S.est.map(e=>{const f=FAT(e.unidade),u=h(UCOMPRA(e.unidade));return `<div class="row" data-f="${h(e.nome+' '+e.grupo)}" ${e.grupo===g?'':'data-fora hidden'} style="flex-wrap:wrap;gap:6px;padding:10px 2px"><span class="grow" style="flex-basis:100%"><b>${h(e.nome)}</b>${hj(e)?' <span class="tag ok">contado</span>':''}<small>o sistema diz: ${h(fq(e))}</small></span>
   <label class="sm" style="flex:1 1 8em">Contei (${u})<input data-act="ccont" data-id="${h(e.id)}" type="number" min="0" step="any" inputmode="decimal" style="width:100%"></label><label class="sm" style="flex:1 1 8em">Mínimo (${u})<input data-act="cmin" data-id="${h(e.id)}" type="number" min="0" step="any" inputmode="decimal" value="${N(e.minimo)>0?+(N(e.minimo)/f).toFixed(3):''}" style="width:100%"></label></div>`}).join('')}</div>`}
@@ -1749,7 +1756,7 @@ function atencao(P){const L=[],bs=meusB(),q=(tab,txt,grave,k,s)=>L.push({tab,txt
   if(cv.length)q('gastos',cv.length+' conta(s) vencida(s): '+sm(cv),1,'gsub','contas');if(cp.length)q('gastos',cp.length+' conta(s) vencem em até 7 dias: '+sm(cp),0,'gsub','contas');
   const mt=(S.manu||[]).filter(m=>bs.includes(bd(m))).map(m=>manuSt(m).k),mv=mt.filter(k=>k==='venc').length,mp=mt.filter(k=>k==='perto').length;if(mv)q('manutencao',mv+' manutenção(ões) vencida(s)',1);if(mp)q('manutencao',mp+' manutenção(ões) nos próximos 15 dias',0);
   bs.forEach(b=>{const t=tanque(b),ds=dieselSt(b);if(!ds.med)q('estoque',nm(b)+'diesel: ninguém mediu o tanque ainda',0,'esub','diesel');else if(ds.low)q('estoque',nm(b)+'diesel baixo: '+(t<0?'− ':'')+nl(Math.abs(t))+' no tanque',1,'esub','diesel')});
-  const bt=S.est.filter(i=>N(i.minimo)>0&&N(i.qtd)<=N(i.minimo)),lv=bt.filter(i=>N(i.casa)>0),bx=bt.filter(i=>!(N(i.casa)>0));if(lv.length)q('estoque','Levar de casa para o barco: '+lv.slice(0,4).map(i=>i.nome).join(', ')+(lv.length>4?' e mais '+(lv.length-4):''),0,'esub','casa');if(bx.length)q('estoque','Comprar: '+bx.slice(0,4).map(i=>i.nome).join(', ')+(bx.length>4?' e mais '+(bx.length-4):''),1,'esub','reposicao');
+  bs.forEach(b=>{const bt=withB(b,()=>S.est.filter(i=>N(i.minimo)>0&&N(i.qtd)<=N(i.minimo))),lv=bt.filter(i=>N(i.casa)>0),bx=bt.filter(i=>!(N(i.casa)>0));if(lv.length)q('estoque',nm(b)+'levar de casa para o barco: '+lv.slice(0,4).map(i=>i.nome).join(', ')+(lv.length>4?' e mais '+(lv.length-4):''),0,'esub','casa');if(bx.length)q('estoque',nm(b)+'comprar: '+bx.slice(0,4).map(i=>i.nome).join(', ')+(bx.length>4?' e mais '+(bx.length-4):''),1,'esub','reposicao')});
   const pe=papel()==='admin'?Object.values(S.acc).filter(a=>a.papel==='pendente').length:0;if(pe)q('ajustes',pe+' pessoa(s) pedindo acesso',0,'sub','acessos');
   return L.sort((a,b)=>(b.grave?1:0)-(a.grave?1:0))}
 function vPainel(){const P=periodo(),bs=meusB(),D=bs.map(b=>withB(b,()=>{const r=resultado(P.ra,P.rb);return{b,n:r.ps.reduce((a,p)=>a+pas(p).k.n,0),ent:r.bruto,ded:r.ded,gas:r.gTot,sobra:r.sobra}})),T=D.reduce((a,x)=>({n:a.n+x.n,ent:a.ent+x.ent,ded:a.ded+x.ded,gas:a.gas+x.gas,sobra:a.sobra+x.sobra}),{n:0,ent:0,ded:0,gas:0,sobra:0}),A=atencao(P);
@@ -1807,7 +1814,11 @@ function vRepos(){
 const ESUBS=[['estoque','Alimentos e bebidas'],['geral','Suprimentos gerais'],['casa','Estoque casa'],['baixa','Baixa do estoque'],['contagem','Contagem'],['diesel','Diesel'],['reposicao','Reposição'],['obs','Ocorrências'],['receitas','Fichas técnicas']];
 function vEstoque(){if(!ESUBS.some(x=>x[0]===S.esub))S.esub='estoque';
   const bar=`<div class="rtabs" role="tablist" style="grid-template-columns:repeat(auto-fit,minmax(5.6em,1fr))">${ESUBS.map(([k,n])=>`<button type="button" role="tab" aria-selected="${k===S.esub}" data-act="esub" data-s="${k}" class="${k===S.esub?'on':''}">${n}</button>`).join('')}</div>`;
+  if(S.barco==='ambos'){if(S.esub==='estoque'||S.esub==='geral')return bar+vEst2(S.esub==='geral');if(S.esub==='contagem')return bar+avisoBarco('Contagem');if(S.esub==='obs')return bar+avisoBarco('Ocorrências');if(S.esub==='reposicao')return bar+cols(vRepos)}
   return bar+(S.esub==='baixa'?vBaixa():S.esub==='receitas'?vReceitas():S.esub==='obs'?vEstObs():S.esub==='contagem'?vContagem():S.esub==='diesel'?vDiesel():S.esub==='casa'?vCasa():S.esub==='reposicao'?vRepos():cardCompras()+vEstoque0(S.esub==='geral'))}
+function vEst2(limp){const gr=limp?GRUPOS_G:GRUPOS.filter(g=>g!=='Limpeza'),q=(e,v)=>h(fq({...e,qtd:v}));
+  return `<h2>${limp?'Suprimentos gerais':'Alimentos e bebidas'}</h2>${bTag()}<p class="sm" style="margin:0 0 12px">Aqui é só para olhar. Para mexer, escolha um barco no topo.</p>${cBusca('Buscar produto')}
+  ${gr.map(g=>{const l=S.est.filter(e=>e.grupo===g);return l.length?`<div class="card" data-fg style="margin-bottom:12px"><h3 style="margin-top:0">${h(g)}</h3><div class="scroll"><table><thead><tr><th>Produto</th><th class="n">Gancho</th><th class="n">Caminante</th><th class="n">Casa</th></tr></thead><tbody>${l.map(e=>`<tr data-f="${h(e.nome+' '+e.grupo)}"><td>${h(e.nome)}</td><td class="n">${q(e,e.qg)}</td><td class="n">${q(e,e.qc)}</td><td class="n">${q(e,e.casa)}</td></tr>`).join('')}</tbody></table></div></div>`:''}).join('')}`}
 function vEstoque0(limp){
   const gr=limp?GRUPOS_G:GRUPOS.filter(g=>g!=='Limpeza');
   const baixo=S.est.filter(i=>gr.includes(i.grupo)&&N(i.minimo)>0&&N(i.qtd)<=N(i.minimo));
@@ -1816,7 +1827,7 @@ function vEstoque0(limp){
   <span style="text-align:right"><span class="num ${low?'neg':''}" style="font-size:20px">${fq(i)}</span>${N(i.qtd)>0?`<small style="display:block;color:var(--mut)">margem 10%: ${fq({...i,qtd:+(N(i.qtd)*0.9).toFixed(3)})} a ${fq({...i,qtd:+(N(i.qtd)*1.1).toFixed(3)})}</small>`:''}</span>
   <div class="pv" style="flex-basis:100%"><input data-eq="${h(i.id)}" type="number" min="0" step="any" inputmode="decimal" placeholder="Quantidade em ${h(u)}" aria-label="Quantidade"><button class="btn alt" style="flex:none;color:var(--ok)" data-act="eent" data-id="${h(i.id)}">+ Entrou</button><button class="btn alt" style="flex:none;color:var(--red)" data-act="esai" data-id="${h(i.id)}">− Saiu</button><button class="btn x" data-act="edel" data-id="${h(i.id)}" aria-label="Remover">✕</button></div>
   <details class="mais"><summary>mais: observação e porção ▾</summary><div style="margin-top:6px"><input data-eo="${h(i.id)}" placeholder="Observação (opcional): por que entrou ou saiu" aria-label="Observação" autocomplete="off" style="padding:8px 10px;font-size:14px;margin-bottom:6px"><div class="sm" style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">1 porção usa <input data-act="epor" data-id="${h(i.id)}" type="number" min="0" step="any" inputmode="decimal" value="${N(i.porcao)||''}" placeholder="0" aria-label="Quanto uma porção usa" style="width:5.5em;padding:3px 6px;font-size:13px;display:inline-block"> ${h(u)}${N(i.porcao)>0?` <span class="tag ${Math.floor(Math.max(0,N(i.qtd))/N(i.porcao))<=0?'falta':'ok'}">dá para fazer ${Math.floor(Math.max(0,N(i.qtd))/N(i.porcao))} ${Math.floor(Math.max(0,N(i.qtd))/N(i.porcao))===1?'porção':'porções'}</span>`:''}</div></div></details></div>`};
-  return `<h2>${limp?'Suprimentos gerais':'Alimentos e bebidas'}</h2>
+  return `<h2>${limp?'Suprimentos gerais':'Alimentos e bebidas'}</h2>${bTag()}
   ${baixo.length?`<div class="note"><b>Comprar:</b> ${baixo.map(i=>h(i.nome)).join(', ')}</div>`:''}
   ${cBusca('Buscar produto')}<div class="est2">${gr.map(g=>{const its=S.est.filter(i=>i.grupo===g);return its.length?`<div class="card" data-fg><h3 style="margin-top:0">${g}</h3><div class="eitems">${its.map(row).join('')}</div></div>`:''}).join('')}</div>
   <div class="stack" style="margin-top:12px"><form id="fest" class="card"><h3 style="margin-top:0">Novo item</h3><div class="f">
@@ -1867,12 +1878,12 @@ async function confirmarMotivo(){const m=S.mot;if(!m)return;const tx=$('#motTxt'
   fecharMotivo();
   const volta=['Devolução ao estoque','Erro de lançamento'].includes(m.razao);
   w(async()=>{const back={};for(const l of ls){if(m.razao==='Cortesia')await db.doc('lancamentos/'+l.id).update({...base,cortesia:true,precoOriginal:N(l.preco),preco:0});else{await db.doc('lancamentos/'+l.id).update({...base,cancelado:true});if(volta&&l.estDescontado!==false)(l.estoqueUsado||[]).forEach(r=>{back[r.estId]=(back[r.estId]||0)+N(r.qtd)})}}
-    await mover(back)},m.razao==='Cortesia'?'Item virou cortesia':(ls.length>1?'Itens retirados':'Item retirado')+(volta&&ls.some(l=>l.estDescontado!==false&&(l.estoqueUsado||[]).length)?' · estoque devolvido':''));}
+    await mover(back,bd(ls[0]))},m.razao==='Cortesia'?'Item virou cortesia':(ls.length>1?'Itens retirados':'Item retirado')+(volta&&ls.some(l=>l.estDescontado!==false&&(l.estoqueUsado||[]).length)?' · estoque devolvido':''));}
 /* ---------- senha ---------- */
 /* apagar voucher/comanda deixando registro */
 function comandaLocal(x){return S.paxMes.find(p=>p.reservaId===x.id)||(x.passageiroId&&S.paxMes.find(p=>p.id===x.passageiroId))||null}
 async function comandaDoVoucher(x){const q=comandaLocal(x);if(q||!x.passageiroId)return q;try{const s=await db.doc('passageiros/'+x.passageiroId).get();return s.exists?{id:s.id,...s.data()}:null}catch(e){return null}}
-async function apagarComanda(q){const its=(await db.collection('lancamentos').where('passageiroId','==',q.id).get()).docs;const back={};for(const d of its){const l=d.data();if(!l.cancelado&&l.estDescontado!==false)(l.estoqueUsado||[]).forEach(r=>{back[r.estId]=(back[r.estId]||0)+N(r.qtd)*(l.qtd||1)});await db.doc('lancamentos/'+d.id).delete()}await mover(back);await db.doc('passageiros/'+q.id).delete()}
+async function apagarComanda(q){const its=(await db.collection('lancamentos').where('passageiroId','==',q.id).get()).docs;const back={};for(const d of its){const l=d.data();if(!l.cancelado&&l.estDescontado!==false)(l.estoqueUsado||[]).forEach(r=>{back[r.estId]=(back[r.estId]||0)+N(r.qtd)*(l.qtd||1)});await db.doc('lancamentos/'+d.id).delete()}await mover(back,bd(q));await db.doc('passageiros/'+q.id).delete()}
 function avisoApagar(a,id){
   if(a==='fechardia')return 'Depois de fechado, ninguém muda comandas, vouchers e caixa deste dia sem a senha master.';
   if(a==='reabdia')return 'O dia volta a ficar aberto para mexer. Isso fica registrado.';
@@ -1895,7 +1906,7 @@ function audDe(a,id){let q=null,x=null;
   const T={dia:'Mudou o dia para '+dm(id||'0000-00-00'),editpax:'Abriu comanda para editar',delpax:'Apagou comanda',reabcom:'Reabriu comanda',editres:'Abriu voucher para editar',cancres:'Cancelou voucher',delres:'Apagou voucher',barco:'Entrou em '+(id==='ambos'?'Os 2 barcos':BARCOS[id]||''),fechardia:'Fechou o dia',reabdia:'Reabriu o dia'};
   audit(a,(T[a]||a)+(q?' · comanda '+numDe(q)+' ('+(q.nome||'')+')':'')+(x?' · voucher '+x.voucher+' ('+(x.nome||'')+')':''));return true}
 function pagarAcerto(d){const{k,vl}=d,tot=Number(d.v)||0;const old=S.acert[k],ant=old?.pagos||(old?.pago?[{valor:Math.abs(N(old.valor)),ts:old.ts,porNome:old.porNome}]:[]),pagos=[...ant,{valor:vl,ts:Date.now(),por:S.uid||null,porNome:S.name||''}],soma=pagos.reduce((a,x)=>a+x.valor,0);audit('acerto_pago','Agente '+(S.vend.find(v=>v.id===d.vid)?.nome||'')+': pagou '+brl(vl)+' de '+brl(tot));w(()=>db.doc('acertos/'+k).set({barco:S.barco,pagos,pago:soma>=tot-0.005,total:tot,valor:+soma.toFixed(2),vendedorId:d.vid,de:d.ra,ate:d.rb,ts:Date.now(),por:S.uid||null,porNome:S.name||''}),soma>=tot-0.005?'Acerto pago por completo':'Pagamento parcial anotado')}
-function executar(a,id){if(a==='delgasto'){const g=R.gas.find(x=>x.id===id);if(!g||travaDia(g.data,bd(g)))return;w(()=>Promise.all([db.doc('gastos/'+id).delete(),...(g.estId&&S.est.some(e=>e.id===g.estId)?[mover({[(g.estLocal==='casa'?'casa_':'')+g.estId]:-N(g.estQtd)})]:[]),...(g.contaId&&(S.contas||[]).some(c=>c.id===g.contaId)?[db.doc('contas/'+g.contaId).update({paga:false,pagoEm:null})]:[])]),g.contaId?'Gasto excluído e conta reaberta':g.estId?'Gasto excluído e tirado do estoque':'Gasto excluído').then(ok=>{if(ok)audit('delgasto',g.desc+' · '+brl(N(g.valor))+' · '+dBR(g.data))});return}
+function executar(a,id){if(a==='delgasto'){const g=R.gas.find(x=>x.id===id);if(!g||travaDia(g.data,bd(g)))return;w(()=>Promise.all([db.doc('gastos/'+id).delete(),...(g.estId&&S.est.some(e=>e.id===g.estId)?[mover({[(g.estLocal==='casa'?'casa_':'')+g.estId]:-N(g.estQtd)},bd(g))]:[]),...(g.contaId&&(S.contas||[]).some(c=>c.id===g.contaId)?[db.doc('contas/'+g.contaId).update({paga:false,pagoEm:null})]:[])]),g.contaId?'Gasto excluído e conta reaberta':g.estId?'Gasto excluído e tirado do estoque':'Gasto excluído').then(ok=>{if(ok)audit('delgasto',g.desc+' · '+brl(N(g.valor))+' · '+dBR(g.data))});return}
   if(a==='acpago'){pagarAcerto(id);return}
   if(a==='acdes'){audit('acerto_desfeito','Desfez pagamento do acerto');w(()=>db.doc('acertos/'+id.k).delete(),'Acerto voltou para a pagar');return}
 if(audDe(a,id)===false)return;if(a==='dia'){mudarData(id);return}
@@ -2005,11 +2016,11 @@ function lancar(i,sel){
   const sabor=op.map(o=>o.n).join(' · '),nome=i.nome+(sabor?' ('+sabor+')':'');
   const rec=[];[...(i.consumo||[]),...op.flatMap(o=>o.c||[])].filter(r=>r&&r.estId&&N(r.qtd)>0).forEach(r=>{const x=rec.find(y=>y.estId===r.estId);if(x)x.qtd=+(x.qtd+N(r.qtd)).toFixed(3);else rec.push({estId:r.estId,qtd:N(r.qtd)})});
   const nq=S.nAdd||1,obsT=(S.obsAdd||'').trim();const _lo=lerObs(rec,obsT);rec.splice(0,rec.length,..._lo.rec);
-  for(const r of rec){const e=S.est.find(x=>x.id===r.estId);if(e&&N(e.qtd)-reservado(e.id)<N(r.qtd)*nq-1e-9){toast('Estoque insuficiente de '+e.nome+' (disponível '+fq(e)+', necessário '+fq({...e,qtd:r.qtd*nq})+')');return}}
   const eq=isEq(S.open),pp=S.paxMes.find(x=>x.id===S.open),bq=eq?(S.open==='__equipe_caminante'?'caminante':'gancho'):bd(pp);
+  for(const r of rec){const e=S.est.find(x=>x.id===r.estId),tem=e?qBarco(e,bq):0;if(e&&N(tem)-reservado(e.id)<N(r.qtd)*nq-1e-9){toast('Estoque insuficiente de '+e.nome+' no '+BCURTO_(bq)+' (disponível '+fq({...e,qtd:tem})+', necessário '+fq({...e,qtd:r.qtd*nq})+')');return}}
   if(travaDia(S.date,bq))return;
   w(async()=>{for(let kk=0;kk<nq;kk++)await db.collection('lancamentos').add({...(obsT?{obs:obsT}:{}),...(sabor?{sabor}:{}),barco:bq,porNome:S.name||'',data:S.date,passageiroId:S.open,itemId:i.id,nome,preco:eq?0:N(i.preco),...(eq?{equipe:true,precoOriginal:N(i.preco)}:{}),...(_lo.notas.length?{obsLida:_lo.notas.join(' · ')}:{}),...(rec.length?{estoqueUsado:rec.map(r=>({estId:r.estId,qtd:N(r.qtd)})),estDescontado:true}:{}),qtd:1,por:S.uid,ts:Date.now()});
-    await mover(Object.fromEntries(rec.map(r=>[r.estId,-N(r.qtd)*nq])));S.nAdd=1;S.obsAdd=''},'+'+nq+' '+nome+(_lo.notas.length?' · entendi: '+_lo.notas.join(', '):''))}
+    await mover(Object.fromEntries(rec.map(r=>[r.estId,-N(r.qtd)*nq])),bq);S.nAdd=1;S.obsAdd=''},'+'+nq+' '+nome+(_lo.notas.length?' · entendi: '+_lo.notas.join(', '):''))}
 document.addEventListener('click',e=>{
   const t=e.target.closest('[data-tab],[data-act]');if(!t)return;
   if(t.dataset.tab){S.tab=t.dataset.tab;S.open=null;S.fq='';render();window.scrollTo(0,0);return}
@@ -2043,7 +2054,7 @@ document.addEventListener('click',e=>{
   if(a==='mdel'){const m=S.manu.find(x=>x.id===id);if(!m)return;if(S.mask!==id){S.mask=id;render();return}S.mask=null;audit('manutencao','Removida: '+m.nome);w(()=>db.doc('manutencoes/'+id).delete(),'Item removido');return}
   if(a==='eo_ler'){const tx=($('#eo_t')?.value||'').trim();if(!tx){toast('Descreva a ocorrência');return}S.eobs=lerEstObs(tx);render();return}
   if(a==='eo_x'){S.eobs=null;render();return}
-  if(a==='reposcopy'){const bx=S.est.filter(i=>N(i.minimo)>0&&N(i.qtd)<=N(i.minimo));const txt='Lista de reposição · '+dBR(hoje())+'\n'+bx.map(i=>'• '+i.nome+': em estoque '+fq(i)+' · repor '+fq({...i,qtd:Math.max(0,N(i.minimo)*2-N(i.qtd))})).join('\n');(navigator.clipboard?navigator.clipboard.writeText(txt):Promise.reject()).then(()=>toast('Lista copiada'),()=>{S.reposTxt=txt;render();toast('Selecione e copie o texto exibido')});return}
+  if(a==='reposcopy'){const txt='Lista de reposição · '+dBR(hoje())+meusB().map(b=>withB(b,()=>{const l=S.est.filter(i=>N(i.minimo)>0&&N(i.qtd)<=N(i.minimo));return l.length?'\n\n'+BCURTO_(b)+'\n'+l.map(i=>{const c=Math.max(0,+(N(i.minimo)*2-N(i.qtd)-N(i.casa)).toFixed(3));return '• '+i.nome+': tem '+fq(i)+(N(i.casa)>0?' e '+fq({...i,qtd:i.casa})+' em casa':'')+' · '+(c>0?'comprar '+fq({...i,qtd:c}):'levar de casa')}).join('\n'):''})).join('');(navigator.clipboard?navigator.clipboard.writeText(txt):Promise.reject()).then(()=>toast('Lista copiada'),()=>{S.reposTxt=txt;render();toast('Selecione e copie o texto exibido')});return}
   if(a==='eo_ok'||a==='eo_so'){const P=S.eobs;if(!P)return;const desc=a==='eo_ok'?P.desc:[];t.disabled=true;
     const ds=desc.map(r=>{const e=S.est.find(x=>x.id===r.estId)||{};return{estId:r.estId,nome:e.nome||'',qtd:+N(r.qtd).toFixed(3),un:e.unidade||''}});
     w(async()=>{const baixa={};desc.forEach(r=>{baixa[r.estId]=(baixa[r.estId]||0)-N(r.qtd)});await mover(baixa);await Promise.all(desc.map(r=>anotaPerda(r.estId,r.qtd,'ocorrencia',P.txt)));
@@ -2107,11 +2118,11 @@ document.addEventListener('click',e=>{
   if(a==='rmpag'){S.draft.pag.splice(+t.dataset.ix,1);if(!S.draft.pag.length)S.draft.pag.push({forma:'Pix',valor:0});render()}
   if(a==='resto'){const c=calcDraft(S.draft);if(c.falta>0.005){const last=S.draft.pag[S.draft.pag.length-1];if(N(last.valor))S.draft.pag.push({forma:'Crédito',valor:+c.falta.toFixed(2)});else last.valor=+c.falta.toFixed(2);render()}else toast('Nada em falta')}
   if(a==='fdel'){if(t.dataset.ok){w(async()=>{await db.doc('funcionarios/'+id).update({ativo:false});if(S.equipe[S.date]){const e=equipeDe(S.date);await db.doc('equipeDia/'+cxId(S.date)).set({barco:barcoAtual(),data:S.date,taxa:e.taxa.filter(x=>x!==id),acess:e.acess.filter(x=>x!==id),doces:e.doces.filter(x=>x!==id)})}},'Funcionário removido')}else{t.dataset.ok=1;t.textContent='Remover?';setTimeout(()=>{if(t.isConnected){delete t.dataset.ok;t.textContent='✕'}},3000)}}
-  if(a==='casa'){moveCasa(t.dataset.v,id);return}if(a==='casaso'){S.casaSo=!!t.dataset.v;render();return}
+  if(a==='casa'){moveCasa(t.dataset.v,id,t.dataset.b);return}if(a==='casaso'){S.casaSo=!!t.dataset.v;render();return}
   if(a==='eent'||a==='esai'){const i=S.est.find(x=>x.id===id),inp=document.querySelector(`[data-eq="${CSS.escape(id)}"]`),v=N(inp?.value);if(!i||!v){toast('Informe a quantidade');return}let nq=N(i.qtd)+(a==='eent'?v:-v);if(a==='esai'&&nq<0){toast('Saída maior que o saldo. Estoque zerado.');nq=0}{const ob=document.querySelector(`[data-eo="${CSS.escape(id)}"]`)?.value.trim();audit('estoque',(a==='eent'?'Entrou ':'Saiu ')+fq({...i,qtd:v})+' de '+i.nome+' (tinha '+fq(i)+')'+(ob?' · '+ob:''))}const saiu=a==='esai'?+(N(i.qtd)-nq).toFixed(3):0,obs=document.querySelector(`[data-eo="${CSS.escape(id)}"]`)?.value.trim();w(()=>Promise.all([mover({[id]:+(nq-N(i.qtd)).toFixed(3)}),saiu>0?anotaPerda(id,saiu,'saiu',obs):null]),a==='eent'?'Entrada lançada':'Saída lançada')}
   if(a==='edel'){if(t.dataset.ok){w(()=>db.doc('estoque/'+id).delete(),'Item removido')}else{t.dataset.ok=1;t.textContent='Remover?';setTimeout(()=>{if(t.isConnected){delete t.dataset.ok;t.textContent='✕'}},3000)}}
   if(a==='pronto'||a==='desfaz'){const ids=(t.dataset.ids||'').split(',').filter(Boolean),ok=a==='pronto';t.disabled=true;w(async()=>{for(const x of ids){const l=S.lanc.find(y=>y.id===x);let ex={};
-    if(l&&(l.estoqueUsado||[]).length){if(ok&&l.estDescontado===false){await mover(Object.fromEntries(l.estoqueUsado.map(r=>[r.estId,-N(r.qtd)*(l.qtd||1)])));ex={estDescontado:true}}}
+    if(l&&(l.estoqueUsado||[]).length){if(ok&&l.estDescontado===false){await mover(Object.fromEntries(l.estoqueUsado.map(r=>[r.estId,-N(r.qtd)*(l.qtd||1)])),bd(l));ex={estDescontado:true}}}
     await db.doc('lancamentos/'+x).update(ok?{pronto:true,prontoTs:Date.now(),...ex}:{pronto:false,...ex})}},ok?'Pronto!':'Voltou para a fila')}
   if(a==='novares'){S.rmode='escolher';S.rdraft=null;S.redit=null;S.raviso='';render()}
   if(a==='vmanual'){S.rmode=null;S.rdraft=novaRes();S.redit=null;S.raviso='';render()}
@@ -2164,8 +2175,8 @@ document.addEventListener('change',e=>{
   if(a==='divn'){S.divN=Math.max(1,Math.floor(N(t.value))||1);document.activeElement?.blur();render();return}
   if(a==='dcap'){const v=Math.max(0,N(t.value));w(()=>db.doc('config/saida').set({...(S.saida||{}),['cap_'+id]:v}),'Tamanho do tanque salvo');return}
   if(a==='dmin'){const v=Math.max(0,N(t.value));w(()=>db.doc('config/saida').set({...(S.saida||{}),['die_'+id]:v}),'Aviso salvo');return}
-  if(a==='ccont'){const e=S.est.find(x=>x.id===id);if(!e||t.value==='')return;const q=+(N(t.value)*FAT(e.unidade)).toFixed(3),dif=+(q-NS(e.qtd)).toFixed(3);/* a primeira contagem só acerta o número: perda ou sobra vale a partir da segunda */const ant=e.contadoEm?fmt(new Date(e.contadoEm)):'',anota=!!dif&&((!!ant&&ant<hoje())||e.perdaDia===hoje());w(()=>Promise.all([dif?mover({[id]:dif}):null,db.doc('estoque/'+id).update({contadoEm:Date.now(),contadoPor:S.name||'',...(anota?{perdaDia:hoje()}:{})}),anota?anotaPerda(id,-dif,'contagem','',hoje()):null]),e.nome+': '+fq({...e,qtd:q}));audit('estoque','Contagem de '+e.nome+': era '+fq(e)+', ficou '+fq({...e,qtd:q}));return}
-  if(a==='cmin'){const e=S.est.find(x=>x.id===id);if(!e)return;const q=+(N(t.value)*FAT(e.unidade)).toFixed(3);w(()=>db.doc('estoque/'+id).update({minimo:q}),'Mínimo salvo');audit('estoque','Mínimo de '+e.nome+': '+fq({...e,qtd:q}));return}
+  if(a==='ccont'){const e=S.est.find(x=>x.id===id);if(!e||t.value==='')return;const q=+(N(t.value)*FAT(e.unidade)).toFixed(3),dif=+(q-NS(e.qtd)).toFixed(3);/* a primeira contagem só acerta o número: perda ou sobra vale a partir da segunda */const ant=e.contadoEm?fmt(new Date(e.contadoEm)):'',anota=!!dif&&((!!ant&&ant<hoje())||e.perdaDia===hoje());w(()=>Promise.all([dif?mover({[id]:dif}):null,db.doc('estoque/'+id).update({[cpB('contadoEm')]:Date.now(),[cpB('contadoPor')]:S.name||'',...(anota?{[cpB('perdaDia')]:hoje()}:{})}),anota?anotaPerda(id,-dif,'contagem','',hoje()):null]),e.nome+': '+fq({...e,qtd:q}));audit('estoque','Contagem de '+e.nome+': era '+fq(e)+', ficou '+fq({...e,qtd:q}));return}
+  if(a==='cmin'){const e=S.est.find(x=>x.id===id);if(!e)return;const q=+(N(t.value)*FAT(e.unidade)).toFixed(3);w(()=>db.doc('estoque/'+id).update({[cpB('minimo')]:q}),'Mínimo salvo');audit('estoque','Mínimo de '+e.nome+': '+fq({...e,qtd:q}));return}
   if(a==='pcq'||a==='pcv'){const e=S.est.find(x=>x.id===id);if(!e)return;const v=t.value===''?null:Math.max(0,N(t.value));w(()=>db.doc('estoque/'+id).update(a==='pcq'?{pcQtd:v==null?null:+(v*FAT(e.unidade)).toFixed(3)}:{pcValor:v}),'Preço salvo');if(a==='pcv')audit('preco_compra',e.nome+': pacote por '+(v==null?'(vazio)':brl(v)));return}
   if(a==='chk'){const i=saidaItens().find(x=>x.k===id),b=S.barco,d=S.date;if(!i||b==='ambos')return;const ok=t.checked;t.blur();w(()=>db.doc('checklist/'+d+'_'+b+'_'+id).set({barco:b,data:d,item:i.n,ok,por:S.uid||null,porNome:S.name||'',ts:Date.now()}));return}
   if(a==='lot'){const b=S.barco,v=Math.max(0,Math.floor(N(t.value)));w(()=>db.doc('config/saida').set({...(S.saida||{}),['lot_'+b]:v}),'Lotação salva');audit('lotacao','Lotação '+BCURTO_(b)+': '+v);return}
@@ -2185,7 +2196,7 @@ document.addEventListener('change',e=>{
   if(a==='imposto')w(()=>db.doc('config/fiscal').set({imposto:Math.min(100,N(t.value))}),'Imposto salvo');
   if(a==='mint'){const m=S.manu.find(x=>x.id===id);audit('manutencao','Intervalo de '+(m?.nome||id)+': '+t.value+' dias');w(()=>db.doc('manutencoes/'+id).update({intervalo:N(t.value),estimado:false}),'Intervalo salvo');return}
   if(a==='emin'||a==='epor'){audit('estoque',(a==='emin'?'Mínimo':'Porção')+' de '+(S.est.find(x=>x.id===id)?.nome||id)+': '+t.value)}
-  if(a==='emin')w(()=>db.doc('estoque/'+id).update({minimo:N(t.value)}),'Mínimo salvo');
+  if(a==='emin')w(()=>db.doc('estoque/'+id).update({[cpB('minimo')]:N(t.value)}),'Mínimo salvo');
   if(a==='epor')w(()=>db.doc('estoque/'+id).update({porcao:N(t.value)}),'Porção salva');
   if(a==='vtipo')w(()=>db.doc('vendedores/'+id).update({tipo:t.value}),'Comissão salva');
   if(a==='vval')w(()=>db.doc('vendedores/'+id).update({valor:N(t.value)}),'Comissão salva');
@@ -2250,7 +2261,7 @@ document.addEventListener('submit',async e=>{
     const q=+(qt*FAT(e.unidade)).toFixed(3),limp=e.grupo==='Limpeza'||GRUPOS_G.includes(e.grupo);
     const onde=$('#co_o').value==='barco'?'barco':'casa';S.ondeC=onde;const g={estLocal:onde,desc:'Compra · '+e.nome+' · '+fq({...e,qtd:q}),valor:+v.toFixed(2),categoria:limp?'Limpeza e descartáveis':'Alimentos e bebidas',estId:e.id,estQtd:q,forma:'',data:d,barco:b,por:S.uid||null,porNome:S.name||'',ts:Date.now()};
     const bt=f.querySelector('button');bt.disabled=true;
-    const ok=await w(()=>Promise.all([db.collection('gastos').add(g),mover({[(onde==='casa'?'casa_':'')+e.id]:q}),db.doc('estoque/'+e.id).update({pcQtd:q,pcValor:+v.toFixed(2)})]),onde==='casa'?'Compra lançada: entrou no estoque de casa':'Compra lançada: entrou no estoque do barco');bt.disabled=false;
+    const ok=await w(()=>Promise.all([db.collection('gastos').add(g),mover({[(onde==='casa'?'casa_':'')+e.id]:q},b),db.doc('estoque/'+e.id).update({pcQtd:q,pcValor:+v.toFixed(2)})]),onde==='casa'?'Compra lançada: entrou no estoque de casa':'Compra lançada: entrou no estoque do '+BCURTO_(b));bt.disabled=false;
     if(ok){audit('gasto',g.desc+' · '+brl(v)+' · '+dBR(d));f.reset()}document.activeElement?.blur();render();return}
   if(f.id==='fgasto'){const ds=$('#ga_n').value.trim(),v=N($('#ga_v').value),d=$('#ga_d').value,b=S.barco==='ambos'?$('#ga_b').value:barcoAtual();
     if(!ds||!(v>0)){toast('Informe a descrição e o valor');return}if(!/^20\d\d-\d\d-\d\d$/.test(d)){toast('Informe a data');return}if(travaDia(d,b))return;
@@ -2270,7 +2281,7 @@ document.addEventListener('submit',async e=>{
     if(!L.length){toast(rp.length?'Esses produtos já estão na lista':'Escreva pelo menos um produto');return}const u=$('#fl_u').value,g=$('#fl_g').value,ts=Date.now(),bt=f.querySelector('button');bt.disabled=true;
     const ok=await w(()=>Promise.all(L.map((n,k)=>db.collection('estoque').add({nome:n,unidade:u,grupo:g,qtd:0,minimo:0,ordem:ts+k}))),L.length+(L.length>1?' produtos adicionados':' produto adicionado')+(rp.length?' · '+rp.length+' já existia(m)':''));bt.disabled=false;
     if(ok){audit('estoque','Novos produtos: '+L.join(', '));f.reset()}document.activeElement?.blur();render();return}
-  if(f.id==='fest'){const n=$('#es_n').value.trim();if(n&&S.est.some(x=>semAc(x.nome)===semAc(n))){toast(n+' já está na lista');return}if(n){await w(()=>db.collection('estoque').add({nome:n,unidade:$('#es_u').value,grupo:$('#es_g').value,qtd:0,minimo:N($('#es_m').value),ordem:Date.now()}),'Item adicionado');document.activeElement?.blur();render()}}
+  if(f.id==='fest'){const n=$('#es_n').value.trim();if(n&&S.est.some(x=>semAc(x.nome)===semAc(n))){toast(n+' já está na lista');return}if(n){await w(()=>db.collection('estoque').add({nome:n,unidade:$('#es_u').value,grupo:$('#es_g').value,qtd:0,minimo:N($('#es_m').value),minimo_cam:N($('#es_m').value),ordem:Date.now()}),'Item adicionado');document.activeElement?.blur();render()}}
   if(f.id==='fres'){const d=S.rdraft;if(!d)return;if(d.data&&travaDia(d.data,S.barco==='ambos'?(d.barco||'gancho'):barcoAtual()))return;if(S.redit)audit('editar_voucher','Salvou edição do voucher '+(d.numero||'')+' · '+d.nome);d.nome=d.nome.trim();d.f=N(d.f);const n=d.i+d.m+d.c+d.f,num=String(d.numero||'').trim();
     if(!d.nome){toast('Informe o nome');return}if(!n){toast('Informe ao menos 1 pessoa');return}if(!d.data){toast('Selecione a data do passeio');return}
     if(d.vid==='__novo'&&!d.novoAgente.trim()){toast('Informe o nome do novo agente');return}
