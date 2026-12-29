@@ -850,7 +850,7 @@
       if (v !== base && !ocupado()) {
         const aba = document.querySelector("#tabs button.on");
         const dentro = visivel(document.querySelector('[data-act="fechar"]'));
-        try { sessionStorage.setItem(CHAVE, JSON.stringify({ tab: aba && aba.dataset.tab, comanda: dentro ? comanda : null })); } catch (e) {}
+        try { sessionStorage.setItem(CHAVE, JSON.stringify({ tab: aba && aba.dataset.tab, comanda: dentro ? comanda : null, rsub: (document.querySelector('[data-act="rsub"].on') || {}).dataset?.s || null })); } catch (e) {}
         location.reload();
       }
     } catch (e) { /* sem conexão: tenta de novo depois */ }
@@ -868,6 +868,7 @@
         const aba = document.querySelector('#tabs [data-tab="' + CSS.escape(t.tab) + '"]');
         if (!aba) return;
         aba.click(); abaOk = true;
+        if (t.rsub) document.querySelector('[data-act="rsub"][data-s="' + CSS.escape(t.rsub) + '"]')?.click();
       }
       if (!t.comanda) return clearInterval(i);
       const c = document.querySelector('[data-act="abrir"][data-id="' + CSS.escape(t.comanda) + '"]');
