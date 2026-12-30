@@ -1721,7 +1721,7 @@ const cpB=k=>barcoAtual()==='caminante'?k+'_cam':k;
 const qBarco=(e,b)=>b==='caminante'?e.qc:e.qg;
 /* ---------- Lotação e vagas ---------- */
 const DOIS=['gancho','caminante'],meusB=()=>S.barco==='ambos'?DOIS:[S.barco||'gancho'];
-const LOT_PADRAO={gancho:95,caminante:150};
+const LOT_PADRAO={gancho:88,caminante:140};
 const lotDe=b=>N(S.saida&&S.saida['lot_'+b])||LOT_PADRAO[b]||0;
 /* gente já vendida no dia: vouchers que ainda não embarcaram + comandas abertas */
 function ocupa(d,b,foraRes,foraPax){return R.res.filter(x=>x.data===d&&bd(x)===b&&!inat(x)&&x.status!=='embarcou'&&x.id!==foraRes).reduce((a,x)=>a+N(x.pessoas),0)+R.pax.filter(p=>p.data===d&&bd(p)===b&&p.id!==foraPax).reduce((a,p)=>a+pas(p).k.n,0)}
