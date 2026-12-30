@@ -19,6 +19,9 @@
   /* ================= 1. Senhas funcionando em http:// (sem cadeado) =================
      O navegador só libera crypto.subtle em https. No Wi-Fi do barco o endereço é
      http://192.168.x.x, então recriamos aqui o PBKDF2-SHA256 que as senhas usam. */
+  // Ninguém pode pôr o sistema dentro de outro site (golpe de clique escondido).
+  if (window.top !== window.self) { document.documentElement.innerHTML = ""; throw new Error("aberto dentro de outro site"); }
+
   (function polyfillSubtle() {
     if (window.crypto && window.crypto.subtle) return;
     const K = new Int32Array([
@@ -193,6 +196,7 @@
       },
       sair() { if (ap) fetch("/api/sair", { method: "POST", headers: cab() }).catch(() => {}); ap = null; ls.del("escuna_aparelho"); },
       trocarSenha: (atual, nova) => post("/api/trocar-senha", { atual, nova }),
+      sairDeTodos: () => post("/api/sair-de-todos", {}),
       consultar: q => post("/api/consultar", { col: q.col, filtros: q.filtros, ordem: q.ordem, limite: q.limite }).then(d => d.docs),
       lerDoc: (col, id) => post("/api/consultar", { col, id }).then(d => (d.existe ? d.data : null)),
       gravar: ops => post("/api/gravar", { ops: ops.map(o => ({ opId: o.opId, col: o.col, id: o.id, tipo: o.tipo, dados: o.dados })) }),
@@ -294,7 +298,29 @@
         }
       },
       criarAcesso: d => rpc("escuna_criar_acesso", { p_email: d.email, p_nome: d.nome, p_senha: d.senha, p_dono: Boolean(d.dono) }),
-      sair() { ses = null; ls.del("escuna_nuvem_sessao"); ls.del("escuna_nuvem_eu"); },
+      sair() {
+        if (ses) fetch(`${base}/auth/v1/logout?scope=local`, { method: "POST", keepalive: true, headers: { apikey: cfg.chavePublica, Authorization: `Bearer ${ses.token}` } }).catch(() => {});
+        ses = null; ls.del("escuna_nuvem_sessao"); ls.del("escuna_nuvem_eu");
+      },
+      async sairDeTodos() {
+        const tk = await token();
+        const r = await fetch(`${base}/auth/v1/logout?scope=global`, { method: "POST", headers: { apikey: cfg.chavePublica, Authorization: `Bearer ${tk}` } }).catch(() => null);
+        if (!r || !r.ok) throw new Error("Não consegui agora. Confira a internet e tente de novo.");
+      },
+      async trocarSenha(atual, nova) {
+        await token();
+        const cab = { apikey: cfg.chavePublica, "Content-Type": "application/json" }, falha = () => { throw new Error("Sem internet. Tente de novo."); };
+        const e = await fetch(`${base}/auth/v1/token?grant_type=password`, { method: "POST", headers: cab, body: JSON.stringify({ email: ses.email, password: atual }) }).catch(falha);
+        const d = await e.json().catch(() => ({}));
+        if (!e.ok) throw new Error(e.status === 429 ? "Muitas tentativas. Espere um pouco." : "A senha atual está errada.");
+        guardar(d);
+        const r = await fetch(`${base}/auth/v1/user`, { method: "PUT", headers: { ...cab, Authorization: `Bearer ${d.access_token}` }, body: JSON.stringify({ password: nova }) }).catch(falha);
+        if (!r.ok) { const x = await r.json().catch(() => ({})); throw new Error(/same|different/i.test(x.msg || x.message || "") ? "A senha nova precisa ser diferente da atual." : "Não consegui trocar. Use uma senha mais forte."); }
+        // os outros aparelhos precisam entrar de novo com a senha nova
+        await fetch(`${base}/auth/v1/logout?scope=others`, { method: "POST", headers: { apikey: cfg.chavePublica, Authorization: `Bearer ${d.access_token}` } }).catch(() => {});
+      },
+      copias: () => rpc("escuna_copias_lista", {}),
+      copia: dia => rpc("escuna_copia", { p_dia: dia }, 60000),
       consultar: q => rpc("escuna_query", { p_col: q.col, p_where: q.filtros, p_order: q.ordem ? q.ordem[0] : null, p_desc: q.ordem ? q.ordem[1] === "desc" : false, p_limit: q.limite || null }).then(r => r || []),
       lerDoc: (col, id) => rpc("escuna_get", { p_col: col, p_id: id }),
       gravar: ops => rpc("escuna_apply", { p_ops: ops.map(o => ({ col: o.col, id: o.id, tipo: o.tipo, dados: o.dados })) }),
@@ -329,7 +355,9 @@
         const tk = await token();
         const r = await fetch(`${base}/storage/v1/object/authenticated/escuna/blobs/${id}`, { headers: { apikey: cfg.chavePublica, Authorization: `Bearer ${tk}` } });
         if (!r.ok) throw new Error("foto não encontrada");
-        const u = URL.createObjectURL(await r.blob());
+        const b = await r.blob();
+        // Só foto e PDF abrem aqui. Outro tipo vira arquivo comum: não roda como página.
+        const u = URL.createObjectURL(/^(image\/(png|jpe?g|webp|gif|heic|heif)|application\/pdf)$/i.test(b.type) ? b : new Blob([b], { type: "application/octet-stream" }));
         cacheUrl.set(id, u);
         return u;
       },
@@ -483,13 +511,14 @@
 
   // ---- envio das gravações (fila) ----
   let enviando = false, timerFila = null;
+  let umPorVez = 0; // depois de uma recusa, manda um a um: um lançamento negado não derruba os bons
   async function enviarFila() {
     if (enviando || !T) return;
     enviando = true;
     clearTimeout(timerFila);
     try {
       while (fila.length) {
-        const lote = fila.slice(0, 50);
+        const lote = fila.slice(0, umPorVez > 0 ? 1 : 50);
         try {
           await T.gravar(lote);
         } catch (e) {
@@ -498,6 +527,8 @@
             timerFila = setTimeout(enviarFila, 2500);
             break;
           }
+          if (lote.length > 1) { umPorVez = lote.length; continue; }
+          if (umPorVez > 0) umPorVez--;
           // O servidor recusou (sem permissão ou dado inválido): descarta e avisa quem gravou.
           const ids = new Set(lote.map(o => o.opId));
           fila = fila.filter(o => !ids.has(o.opId)); salvarFila();
@@ -507,7 +538,7 @@
         }
         const ids = new Set(lote.map(o => o.opId));
         fila = fila.filter(o => !ids.has(o.opId)); salvarFila();
-        conectado = true;
+        conectado = true; if (umPorVez > 0) umPorVez--;
         for (const op of lote) {
           if (op.tipo === "delete") cacheDoc.set(chave(op.col, op.id), null);
           else if (op.tipo === "set") cacheDoc.set(chave(op.col, op.id), limpo(op.dados));
@@ -767,13 +798,20 @@
       m.innerHTML = `<b>${esc((eu && eu.name) || "")}</b><small>${T.modo === "barco" ? "Conectado ao notebook do barco" : "Conectado pela internet"}</small>
         <small>${fila.length ? fila.length + " lançamento(s) esperando envio" : "Tudo enviado"}</small>
         ${T.modo === "barco" ? '<button data-x="status">Situação da nuvem e backups</button>' : ""}
-        ${T.modo === "barco" ? '<button data-x="senha">Trocar minha senha</button>' : ""}
+        <button data-x="senha">Trocar minha senha</button>
+        <button data-x="todos">Sair de todos os aparelhos</button>
         <button data-x="trocar">Sair desta conta</button>`;
       m.onclick = ev => {
         const x = ev.target.dataset.x;
         if (x === "status") location.href = "status.html";
         if (x === "senha") {
           m.remove(); telaSenha(); return;
+        }
+        if (x === "todos") {
+          if (!confirm("Sair desta conta em todos os celulares e computadores? Use se perdeu um aparelho. Você vai precisar entrar de novo.")) return;
+          ev.target.disabled = true;
+          T.sairDeTodos().then(() => { T.sair(); location.reload(); }).catch(e => { ev.target.disabled = false; alert(e.message || "Não consegui agora. Tente de novo."); });
+          return;
         }
         if (x === "trocar") {
           if (fila.length && !confirm("Ainda há lançamentos não enviados neste aparelho. Eles serão enviados quando a conexão voltar. Trocar mesmo assim?")) return;
@@ -804,7 +842,7 @@
       return new Promise(ok => { resolver = ok; const ir = () => formulario(modo); document.body ? ir() : document.addEventListener("DOMContentLoaded", ir); });
     }
     function erroFatal(msg) {
-      const ir = () => { estilo(); const d = document.createElement("div"); d.id = "escLogin"; d.innerHTML = `<form><h1>Sistema da escuna</h1><p>${msg}</p><button type="button" onclick="location.reload()">Tentar de novo</button></form>`; document.body.appendChild(d); };
+      const ir = () => { estilo(); const d = document.createElement("div"); d.id = "escLogin"; d.innerHTML = `<form><h1>Sistema da escuna</h1><p>${msg}</p><button type="button">Tentar de novo</button></form>`; d.querySelector("button").onclick = () => location.reload(); document.body.appendChild(d); };
       document.body ? ir() : document.addEventListener("DOMContentLoaded", ir);
     }
     return { pedirLogin, esperarLogin, barraSituacao, atualizar, erroFatal };
@@ -829,7 +867,7 @@
   })();
 
   // Criar acesso para outra pessoa: só em terra (no barco cada um cria a conta no notebook).
-  window.escunaConta = { modo: () => (T ? T.modo : null), criar: d => T.criarAcesso(d) };
+  window.escunaConta = { modo: () => (T ? T.modo : null), criar: d => T.criarAcesso(d), copias: () => T.copias(), copia: dia => T.copia(dia) };
 
   window.claude = {
     async use(nome) {

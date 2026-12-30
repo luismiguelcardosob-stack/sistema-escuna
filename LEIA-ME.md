@@ -90,9 +90,11 @@ Use o projeto do Supabase que você já tem.
    - o seu e‑mail, para usar em casa.
 4. Volte ao **SQL Editor** e rode, trocando pelos seus e‑mails:
    ```sql
-   select escuna_liberar('barco@...', 'Notebook do barco', false);
+   select escuna_liberar('barco@...', 'Notebook do barco', false, true);
    select escuna_liberar('seu@email.com', 'Seu nome', true);
    ```
+   O último `true` do notebook deixa ele sincronizar o barco inteiro. Use só para ele.
+   Depois, em **Authentication → Sign In / Providers**, desligue **Allow new users to sign up**: os acessos passam a ser criados só pelo sistema.
 5. No notebook, feche o sistema, abra o arquivo **`config.json`** (no Bloco de Notas) e preencha:
    ```json
    "nuvem": {

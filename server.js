@@ -26,6 +26,7 @@ const { abrir } = require("./lib/store");
 const { criarNuvem } = require("./lib/nuvem");
 const { criarBackup } = require("./lib/backup");
 const { criarContas } = require("./lib/contas");
+const regras = require("./lib/regras");
 const atualizador = require("./lib/atualizar");
 
 const VERSAO = "1.0.0";
@@ -80,8 +81,6 @@ const backup = criarBackup({
 });
 
 // ---------- contas e permissões ----------
-const PAPEIS_OK = new Set(["gerente", "caixa", "funcionario", "cozinha", "bar", "vendedor", "admin"]);
-
 function tokenDe(req, url) {
   // O canal de tempo real (EventSource) não manda cabeçalhos: aceita pela URL.
   return String(req.headers["x-escuna-token"] || url.searchParams.get("t") || "");
@@ -95,21 +94,15 @@ function aparelhoDe(req, url) {
 }
 function ipDe(req) { return String(req.socket.remoteAddress || "?"); }
 
-function aprovado(ap) {
-  if (!ap) return false;
-  if (ap.dono) return true;
-  const acc = store.lerDoc("acessos", ap.id);
-  return Boolean(acc && PAPEIS_OK.has(acc.papel));
+// Função da pessoa neste momento (o administrador pode mudar a qualquer hora).
+function quem(ap) {
+  if (ap.dono) return { id: ap.id, papel: "admin", vendedorId: null };
+  const acc = store.lerDoc("acessos", ap.id) || {};
+  return { id: ap.id, papel: regras.PAPEIS.has(acc.papel) ? acc.papel : "pendente", vendedorId: acc.vendedorId || null };
 }
-
-// O que um aparelho ainda não liberado pelo administrador pode gravar:
-// só o próprio pedido de acesso, o próprio contador de senha errada e a auditoria.
-function podeGravarSemAcesso(ap, op) {
-  if (op.col === "acessos" && op.id === ap.id && op.tipo === "set" && op.dados && op.dados.papel === "pendente") return true;
-  if (op.col === "trava" && op.id === ap.id) return true;
-  if (op.col === "auditoria" && op.tipo === "set") return true;
-  return false;
-}
+const ontem = () => { const d = new Date(Date.now() - 86400000); return new Date(d - d.getTimezoneOffset() * 60000).toISOString().slice(0, 10); };
+// Tipos de arquivo que o navegador pode abrir. O resto só baixa: assim ninguém sobe uma "foto" que é um programa.
+const TIPO_FOTO = /^(image\/(png|jpe?g|webp|gif|heic|heif)|application\/pdf)$/i;
 
 // ---------- utilidades http ----------
 function json(res, status, obj) {
@@ -201,7 +194,11 @@ async function rotear(req, res) {
         .run(id, baixado.tipo, baixado.corpo.length, Date.now());
       info = { tipo: baixado.tipo };
     }
-    res.writeHead(200, { "Content-Type": (info && info.tipo) || "application/octet-stream", "Cache-Control": "private, max-age=604800" });
+    const tipoArq = info && TIPO_FOTO.test(info.tipo || "") ? info.tipo : null;
+    res.writeHead(200, {
+      "Content-Type": tipoArq || "application/octet-stream", "Cache-Control": "private, max-age=604800",
+      "Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'; sandbox", ...(tipoArq ? {} : { "Content-Disposition": "attachment" }),
+    });
     return fs.createReadStream(arq).pipe(res);
   }
 
@@ -215,9 +212,11 @@ async function rotear(req, res) {
 
   if (p === "/api/sair" && req.method === "POST") { contas.sair(tokenDe(req, url)); return json(res, 200, { ok: true }); }
 
+  if (p === "/api/sair-de-todos" && req.method === "POST") { contas.sairDeTodos(ap.id); return json(res, 200, { ok: true }); }
+
   if (p === "/api/trocar-senha" && req.method === "POST") {
     const b = await lerJson(req);
-    contas.trocarSenha(ap.id, b, { ip: ipDe(req) });
+    contas.trocarSenha(ap.id, b, { ip: ipDe(req), token: tokenDe(req, url) });
     return json(res, 200, { ok: true });
   }
 
@@ -231,15 +230,20 @@ async function rotear(req, res) {
 
   if (p === "/api/consultar" && req.method === "POST") {
     const b = await lerJson(req);
-    const ok = aprovado(ap);
+    const q = quem(ap), col = String(b.col);
     if (b.id != null) {
-      const liberado = ok || (b.col === "acessos" && b.id === ap.id) || (b.col === "trava" && b.id === ap.id);
-      const data = liberado ? store.lerDoc(String(b.col), String(b.id)) : null;
+      const data = regras.vista(q, col, String(b.id), store.lerDoc(col, String(b.id)));
       return json(res, 200, { existe: Boolean(data), data });
     }
-    let docs = [];
-    if (ok) docs = store.consultar(String(b.col), b.filtros || [], b.ordem || null, b.limite || null);
-    else if (b.col === "acessos") { const d = store.lerDoc("acessos", ap.id); if (d) docs = [{ id: ap.id, data: d }]; }
+    // Quem não vê tudo: primeiro esconde, depois filtra (assim o filtro não serve para adivinhar o que está escondido).
+    let docs;
+    if (q.papel === "admin") docs = store.consultar(col, b.filtros || [], b.ordem || null, b.limite || null);
+    else {
+      const f = b.filtros || [], porData = f.filter(x => x[0] === "data"); // a data todos veem: filtra antes, fica rápido
+      docs = store.consultar(col, porData, b.ordem || null, null).map(x => ({ id: x.id, data: regras.vista(q, col, x.id, x.data) }))
+        .filter(x => x.data && store.confere(x.data, f));
+      if (b.limite) docs = docs.slice(0, Number(b.limite));
+    }
     return json(res, 200, { docs });
   }
 
@@ -247,18 +251,25 @@ async function rotear(req, res) {
     const b = await lerJson(req);
     const ops = Array.isArray(b.ops) ? b.ops : [];
     if (!ops.length) return json(res, 200, { ok: true });
-    if (!aprovado(ap)) {
-      const proibida = ops.find(op => !podeGravarSemAcesso(ap, op));
-      if (proibida) return json(res, 403, { erro: "Seu acesso ainda não foi liberado pelo administrador", codigo: "permission_denied" });
+    if (ops.length > 500) return json(res, 400, { erro: "gravação grande demais", codigo: "invalid_argument" });
+    const q = quem(ap), passam = [];
+    for (const o of ops) {
+      const op = { opId: o.opId, col: String(o.col), id: String(o.id), tipo: o.tipo, dados: o.dados };
+      const ok = regras.pode(q, op, store.lerDoc(op.col, op.id), ontem());
+      if (ok === false) return json(res, 403, { erro: q.papel === "pendente" ? "Seu acesso ainda não foi liberado pelo administrador" : "Seu acesso não permite fazer isso", codigo: "permission_denied" });
+      if (ok === null) continue;
+      // O registro da auditoria leva sempre o nome de quem está logado de verdade.
+      if (op.col === "auditoria") op.dados = { ...(op.dados || {}), uid: ap.id, conta: ap.nome };
+      passam.push(op);
     }
     ultimaGravacao = Date.now();
-    const cols = store.aplicarLote(ops.map(o => ({ opId: o.opId, col: String(o.col), id: String(o.id), tipo: o.tipo, dados: o.dados })));
+    const cols = store.aplicarLote(passam);
     if (cols.length) { avisar(cols); nuvem.cutucar(); }
     return json(res, 200, { ok: true });
   }
 
   if (p === "/api/arquivo" && req.method === "POST") {
-    if (!aprovado(ap)) return json(res, 403, { erro: "sem acesso", codigo: "permission_denied" });
+    if (quem(ap).papel === "pendente") return json(res, 403, { erro: "sem acesso", codigo: "permission_denied" });
     const corpo = await lerCorpo(req);
     const id = novoId(24);
     fs.writeFileSync(path.join(ARQUIVOS, id), corpo);
@@ -281,7 +292,9 @@ async function rotear(req, res) {
 const inicio = new Date().toISOString();
 const servidor = http.createServer((req, res) => {
   res.setHeader("X-Content-Type-Options", "nosniff");
-  res.setHeader("X-Frame-Options", "SAMEORIGIN");
+  res.setHeader("X-Frame-Options", "DENY");
+  res.setHeader("Content-Security-Policy", "frame-ancestors 'none'; base-uri 'none'; object-src 'none'");
+  res.setHeader("Permissions-Policy", "geolocation=(), microphone=()");
   res.setHeader("Referrer-Policy", "same-origin");
   rotear(req, res).catch(e => {
     const st = e.status || 500;
