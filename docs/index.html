@@ -1,4 +1,4 @@
-<!doctype html><html><head><meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'sha256-rAvV8XVgzawgmMYC7B9t3SyMx21VcB/JyqogOQs4O8k='; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data: blob:; connect-src 'self' blob: data: https://hfnvgvuaqyvbfvuvoarq.supabase.co; worker-src 'self' blob:; manifest-src 'self'; base-uri 'none'; form-action 'none'">
+<!doctype html><html><head><meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'sha256-IhUhsvrNgSneKaDq37+L7iPSi3OuKHTmx5OeIP/Tl/Y='; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data: blob:; connect-src 'self' blob: data: https://hfnvgvuaqyvbfvuvoarq.supabase.co; worker-src 'self' blob:; manifest-src 'self'; base-uri 'none'; form-action 'none'">
 <script src="nuvem-config.js"></script>
 <script src="claude-local.js"></script>
 <link rel="stylesheet" href="vendor/fonts.css">
@@ -666,8 +666,8 @@ async function baixarCSV(){const D=await claude.use('downloads');if(!D){toast('N
   S.lanc.filter(l=>l.data>=ra&&l.data<=rb).forEach(l=>{const p=S.paxMes.find(q=>q.id===l.passageiroId);L.push(csvLinha([l.data,BARCOS[bd(l)],isEq(l.passageiroId)?'Equipe':p?numDe(p):'',l.nome,catDe(l)||'',l.qtd||1,v2(N(l.preco).toFixed(2)),l.obs||'',l.porNome||'']))});
   L.push('');L.push(csvLinha(['VOUCHERS']));L.push(csvLinha(['data','barco','voucher','nome','telefone','pessoas','total','sinal','agente','status','repasse']));
   S.res.filter(x=>x.data>=ra&&x.data<=rb).forEach(x=>{const t=resTot(x);L.push(csvLinha([x.data,BARCOS[bd(x)],x.voucher,x.nome||'',x.telefone||'',N(x.pessoas),v2(t.valor.toFixed(2)),v2(t.sinal.toFixed(2)),S.vend.find(v=>v.id===x.vendedorId)?.nome||'',x.status||'reservado',repTxt(x)||'não']))});
-  L.push('');L.push(csvLinha(['GASTOS']));L.push(csvLinha(['data','barco','categoria','descricao','valor','pagamento','lancado_por']));
-  gastosDe(ra,rb).forEach(x=>L.push(csvLinha([x.data,BARCOS[x.barco],x.cat,x.desc,v2(x.valor.toFixed(2)),x.forma||'',x.porNome||''])));
+  L.push('');L.push(csvLinha(['GASTOS']));L.push(csvLinha(['data','barco','categoria','descricao','valor','pagamento','lancado_por','foi_para']));
+  gastosDe(ra,rb).forEach(x=>L.push(csvLinha([x.data,BARCOS[x.barco],x.cat,x.desc,v2(x.valor.toFixed(2)),x.forma||'',x.porNome||'',x.estId?(x.onde==='casa'?'casa':'barco'):''])));
   try{await D.save({filename:'planilha-escunas-'+ra+(ra!==rb?'-a-'+rb:'')+'.csv',data:new Blob(['\ufeff'+L.join('\r\n')],{type:'text/csv'})});audit('exportar_csv','Planilha '+ra+' a '+rb);toast('Planilha salva')}catch(e){toast('Não foi possível salvar')}}
 function moverItens(ids){const dest=$('#mvDest')?.value,ls=String(ids||'').split(',').map(i=>S.lanc.find(l=>l.id===i)).filter(Boolean);if(!dest||!ls.length){toast('Selecione a comanda de destino');return}
   const q=S.paxMes.find(p=>p.id===dest);if(!q||q.comandaPaga){toast('A comanda de destino está encerrada');return}if(travaDia(q.data,bd(q)))return;
@@ -1099,6 +1099,15 @@ function vLiquido(ra,rb){
   ${semC?`<div class="note" style="margin-top:10px"><b>${semC} item(ns) ficaram de fora</b>: falta o preço de compra${falta.size?' de '+h([...falta].slice(0,8).join(', ')):' ou a receita'}. <button type="button" class="btn alt" data-noprt style="margin-top:6px" data-act="ir" data-t="custos" data-k="csub" data-s="precos">Preencher preços</button></div>`:''}
   ${L.length?L.map(linha).join(''):'<p class="empty">Nenhum produto vendido neste período.</p>'}</div>
   ${cardCompraUso(ra,rb)}`+cardItens()}
+/* o que foi comprado para guardar: lembrete com data, quantidade e valor. Já faz parte de Gastos */
+const comprasEst=(ra,rb,onde)=>gastosDe(ra,rb).filter(x=>x.estId&&x.onde===onde);
+function linhasCompra(L,bar){return L.map(x=>{const e=S.est.find(y=>y.id===x.estId),fx=e?FAT(e.unidade):1,un=x.estQtd>0?x.valor/x.estQtd*fx:0;
+  return `<div class="row" style="padding:9px 2px"><span class="grow"><b>${h(e?fq({...e,qtd:x.estQtd})+' de '+e.nome:x.desc.replace(/^Compra · /,''))}</b><small>${h([dm(x.data),e&&un?brl(un)+' por '+({g:'kg',ml:'litro',un:'unidade'}[e.unidade]||'pacote'):'',x.forma,bar?'gasto do '+BCURTO_(x.barco):'',x.porNome].filter(Boolean).join(' · '))}</small></span><span class="num">${brl(x.valor)}</span></div>`}).join('')+`<div class="l" style="display:flex;justify-content:space-between;font-weight:800;margin-top:10px"><span>Total</span><span class="num">${brl(L.reduce((a,x)=>a+x.valor,0))}</span></div>`}
+function grupoCompras(ra,rb){const C=comprasEst(ra,rb,'casa'),B=comprasEst(ra,rb,'barco'),sm=L=>brl(L.reduce((a,x)=>a+x.valor,0)),amb=S.barco==='ambos',cd=(t,L,v)=>`<div class="card"><h3 style="margin-top:0">${t}</h3>${L.length?linhasCompra(L,amb):`<p class="empty">${v}</p>`}</div>`;
+  return grupoRel('compras','Compras para o estoque','Casa '+sm(C)+' · direto para o barco '+sm(B),`${cd('Foi para casa',C,'Nenhuma compra foi para casa neste período.')}${cd('Foi direto para o barco',B,'Nenhuma compra foi direto para o barco neste período.')}<p class="sm" style="margin:0">Só para lembrar: esses valores já estão em Gastos e não descontam de novo.</p>`)}
+/* em Estoque casa: o mês todo, dos dois barcos, porque a casa é uma só */
+function cardComprasCasa(){if(!isGest())return '';const[ra,rb]=mesR(S.date),ant=S.barco;let L;S.barco='ambos';try{L=comprasEst(ra,rb,'casa')}finally{S.barco=ant}
+  return `<details class="card" style="margin-bottom:14px" data-det="ccasa" ${S.det&&S.det.ccasa?'open':''}><summary style="cursor:pointer"><b>Compras que foram para casa em ${dt(S.date).toLocaleDateString('pt-BR',{month:'long'})}: ${brl(L.reduce((a,x)=>a+x.valor,0))}</b></summary><div style="margin-top:8px">${L.length?linhasCompra(L,true)+'<p class="sm" style="margin:8px 0 0">Já está em Gastos, não desconta de novo.</p>':'<p class="empty">Nenhuma compra neste mês.</p>'}</div></details>`}
 /* comprado x já descontado, produto por produto: mostra que a compra não conta duas vezes */
 function cardCompraUso(ra,rb){const ing=ingredientes(),M={},g=id=>M[id]=M[id]||{c:0,cq:0,u:0,uq:0,sp:false},ids=new Set(S.paxMes.filter(p=>p.data>=ra&&p.data<=rb).map(p=>p.id));
   gastosDe(ra,rb).filter(x=>x.estId&&ing.has(x.estId)).forEach(x=>{const m=g(x.estId);m.c+=x.valor;m.cq+=x.estQtd});
@@ -1191,6 +1200,7 @@ function vRel(parte){
   ${gastosCat(GL).map(([c,v])=>TR(h(c),brl(v))).join('')||TR('Nenhum gasto lançado','—')}
   ${TR('Total de gastos',brl(GL.reduce((a,x)=>a+x.valor,0)),1)}</tbody></table></div><p class="sm" style="margin:8px 0 0">O que foi pago. No Valor líquido os salários entram só no Mês e a compra para o estoque sai na venda.</p></div>
   ${per!=='dia'?cardDiaADia(ra,rb):''}`)}
+  ${isGest()?grupoCompras(ra,rb):''}
   ${grupoRel('conf','Conferências e registros','Ticket, NSU, itens retirados e excluídos',`  ${X.rk}${(()=>{const L=S.lancAll.filter(l=>l.equipe&&!l.cancelado&&l.data>=ra&&l.data<=rb),g={};L.forEach(l=>{const o=g[l.nome]=g[l.nome]||{q:0,v:0};o.q+=l.qtd||1;o.v+=N(l.precoOriginal)*(l.qtd||1)});const tot=Object.values(g).reduce((a,x)=>a+x.v,0);
   return `<div class="card"><h3 style="margin-top:0">Consumo da equipe</h3>${L.length?`<div class="scroll"><table><tbody>${Object.entries(g).sort((a,b)=>b[1].q-a[1].q).map(([n,o])=>TR(o.q+'× '+h(n),o.v?brl(o.v):'—')).join('')}${tot?TR('Valor no cardápio',brl(tot),1):''}</tbody></table></div><p style="font-size:13px;color:var(--mut);margin:8px 0 0">Itens grátis da equipe, já descontados do estoque.</p>`:'<p class="empty">Nenhum gasto da equipe neste período.</p>'}</div>`})()}
   ${(()=>{const L=S.lancAll.filter(l=>(l.cancelado||l.cortesia)&&l.data>=ra&&l.data<=rb).sort((x,y)=>(x.motTs||0)-(y.motTs||0));const pf=id=>{const q=S.paxMes.find(x=>x.id===id);return isEq(id)?'Gasto equipe':q?'Comanda '+cnum(q)+(per!=='dia'?' · '+dm(q.data):''):'Comanda removida'};
@@ -1904,7 +1914,7 @@ function vCasa(){const tem=S.est.filter(e=>N(e.casa)>0),so=!!S.casaSo&&tem.lengt
   return `<h2>Estoque casa</h2><p class="sm" style="margin:-6px 0 14px;max-width:70ch">O que fica guardado em casa. É uma casa só para os dois barcos. “Levar” tira daqui e fica a caminho até alguém do barco confirmar que chegou. Não é gasto novo.${isGest()?' Se comprou agora, preencha “Paguei R$” e toque em “+ Chegou”: o gasto é lançado sozinho. Se já lançou em Gastos, não precisa fazer nada aqui.':''}</p>
   ${isGest()&&amb?`<div class="chips"><span class="sm">Gasto da compra vai para:</span>${['gancho','caminante'].map(b=>`<button type="button" class="${(S.casaPaga||'gancho')===b?'on':''}" data-act="casapaga" data-v="${b}">${h(BCURTO_(b))}</button>`).join('')}</div>`:''}
   <div class="mini"><div><b>${tem.length} de ${S.est.length}</b><span>produtos em casa</span></div><div><b>${brl(val)}</b><span>${sp?'valor · '+sp+' sem preço':'valor guardado'}</span></div></div>
-  ${cardRem()}${lev.length?`<div class="note"><b>Levar para o ${h(BCURTO_(barcoAtual()))}:</b> ${lev.map(e=>h(e.nome)+' (tem '+h(fq({...e,qtd:e.casa}))+' em casa)').join(', ')}</div>`:''}
+  ${cardRem()}${cardComprasCasa()}${lev.length?`<div class="note"><b>Levar para o ${h(BCURTO_(barcoAtual()))}:</b> ${lev.map(e=>h(e.nome)+' (tem '+h(fq({...e,qtd:e.casa}))+' em casa)').join(', ')}</div>`:''}
   ${cBusca('Buscar produto')}
   ${tem.length?`<div class="chips"><button type="button" class="${so?'':'on'}" data-act="casaso" data-v="">Todos</button><button type="button" class="${so?'on':''}" data-act="casaso" data-v="1">Só o que tem em casa</button></div>`:''}
   <div class="stack" style="max-width:none">${TODOSG().map(g=>{const l=S.est.filter(e=>e.grupo===g&&(!so||N(e.casa)>0));return l.length?`<div class="card" data-fg><h3 style="margin-top:0">${h(g)}</h3><div class="cg">${l.map(row).join('')}</div></div>`:''}).join('')}
