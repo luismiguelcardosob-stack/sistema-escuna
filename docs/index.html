@@ -1,4 +1,4 @@
-<!doctype html><html><head><meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'sha256-hA77i8/A/HtiYAgnavV/5dk/HLDpmymsq2Xpqx93OYU='; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data: blob:; connect-src 'self' blob: data: https://hfnvgvuaqyvbfvuvoarq.supabase.co; worker-src 'self' blob:; manifest-src 'self'; base-uri 'none'; form-action 'none'">
+<!doctype html><html><head><meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'sha256-lr2K7L7bil+yT303eV1Nug0ZRqKNtY0ICY8CcGWZVpk='; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data: blob:; connect-src 'self' blob: data: https://hfnvgvuaqyvbfvuvoarq.supabase.co; worker-src 'self' blob:; manifest-src 'self'; base-uri 'none'; form-action 'none'">
 <script src="nuvem-config.js"></script>
 <script src="claude-local.js"></script>
 <link rel="stylesheet" href="vendor/fonts.css">
@@ -444,6 +444,17 @@ hr{border-top:1px solid var(--line)}
 @media(prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
 
 /* ---------- acabamento ---------- */
+.emontes{display:grid;gap:10px;margin-bottom:14px;grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr))}
+.emontes section{background:var(--soft);border:1px solid var(--line);border-radius:14px;padding:10px}
+.emontes h3{margin:0;font-size:15px}
+.emontes p{margin:2px 0 8px;font-size:13px;color:var(--mut)}
+.emontes section>div{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}
+.emontes button{text-align:left;border:1px solid var(--line);background:var(--card);color:var(--ink);border-radius:10px;padding:8px 9px;min-height:62px;cursor:pointer;font-family:"Plus Jakarta Sans",sans-serif;display:flex;flex-direction:column;justify-content:center;gap:2px}
+.emontes button b{font-size:14px;line-height:1.15}
+.emontes button small{font-size:12px;line-height:1.25;color:var(--mut)}
+.emontes button.on{background:var(--g);border-color:transparent;color:#fff}
+.emontes button.on small{color:#fff}
+#eaqui{scroll-margin-top:70px}
 .rtabs.rel{grid-template-columns:repeat(3,minmax(0,1fr))}
 @media(min-width:1000px){.rtabs.rel{grid-template-columns:repeat(6,minmax(0,1fr))}}
 .grupo>summary{display:flex;justify-content:space-between;align-items:center;gap:12px;cursor:pointer;list-style:none;background:var(--card);border:1px solid var(--line);border-radius:14px;padding:14px 16px;box-shadow:var(--sh)}
@@ -2135,8 +2146,15 @@ function vRepos(){
   ${bx.length?`<button class="btn" style="width:100%;margin:6px 0 12px" data-act="reposcopy">Copiar lista para enviar</button>${S.reposTxt?`<textarea readonly rows="8" aria-label="Lista para copiar" style="width:100%;margin-bottom:12px">${h(S.reposTxt)}</textarea>`:''}`:''}
   ${sem.length?`<details class="card"><summary><b>${sem.length} itens sem mínimo definido</b> · defina o mínimo para entrarem na lista ▾</summary>${sem.map(i=>`<div class="row" style="padding:6px 0;flex-wrap:wrap;gap:6px"><span class="grow">${h(i.nome)} <small>${h(i.grupo||'')}</small></span><span class="sm">${h(fq(i))}</span>${minInp(i)}</div>`).join('')}</details>`:''}`}
 const ESUBS=[['estoque','Alimentos e bebidas'],['geral','Suprimentos gerais'],['casa','Estoque casa'],['validade','Validade'],['baixa','Baixa do estoque'],['contagem','Contagem'],['diesel','Diesel'],['reposicao','Reposição'],['obs','Ocorrências'],['receitas','Fichas técnicas']];
+/* a mesma aba, separada em montes: cada monte diz para que serve e cada botão, o que faz */
+const EMONTES=[['O que tem guardado','Ver as quantidades e lançar o que entrou ou saiu.',['estoque','geral','casa','diesel']],
+  ['Conferir e anotar problemas','Para saber se o que está no sistema é o que existe de verdade.',['contagem','baixa','validade','obs']],
+  ['Comprar e preparar','O que falta comprar e o que cada prato gasta.',['reposicao','receitas']]];
+const EDIZ={estoque:'Comida e bebida do barco',geral:'Limpeza, descartáveis e gás',casa:'O que está em casa e o que levar para o barco',diesel:'Quanto tem no tanque',
+  contagem:'Contar e acertar o número certo',baixa:'O que saiu do estoque e por quê',validade:'O que está perto de vencer',obs:'Anotar quebra, falta ou sobra',
+  reposicao:'Lista do que precisa comprar',receitas:'Ingredientes de cada prato e bebida'};
 function vEstoque(){if(!ESUBS.some(x=>x[0]===S.esub))S.esub='estoque';
-  const bar=`<div class="rtabs" role="tablist" style="grid-template-columns:repeat(auto-fit,minmax(5.6em,1fr))">${ESUBS.map(([k,n])=>`<button type="button" role="tab" aria-selected="${k===S.esub}" data-act="esub" data-s="${k}" class="${k===S.esub?'on':''}">${n}</button>`).join('')}</div>`;
+  const nome=Object.fromEntries(ESUBS),bar=`<div class="emontes">${EMONTES.map(([t,d,l])=>`<section><h3>${t}</h3><p>${d}</p><div role="tablist" aria-label="${t}">${l.map(k=>`<button type="button" role="tab" aria-selected="${k===S.esub}" data-act="esub" data-s="${k}" class="${k===S.esub?'on':''}"><b>${nome[k]}</b><small>${EDIZ[k]}</small></button>`).join('')}</div></section>`).join('')}</div><div id="eaqui"></div>`;
   if(S.barco==='ambos'){if(S.esub==='estoque'||S.esub==='geral')return bar+vEst2(S.esub==='geral');if(S.esub==='contagem')return bar+avisoBarco('Contagem');if(S.esub==='obs')return bar+avisoBarco('Ocorrências');if(S.esub==='reposicao')return bar+cols(vRepos)}
   return bar+(S.esub==='baixa'?vBaixa():S.esub==='receitas'?vReceitas():S.esub==='obs'?vEstObs():S.esub==='contagem'?vContagem():S.esub==='diesel'?vDiesel():S.esub==='casa'?vCasa():S.esub==='validade'?vValid():S.esub==='reposicao'?vRepos():cardCompras()+vEstoque0(S.esub==='geral'))}
 function vEst2(limp){const gr=limp?GRUPOS_G:GRUPOS.filter(g=>g!=='Limpeza'),q=(e,v)=>h(fq({...e,qtd:v}));
@@ -2381,7 +2399,7 @@ document.addEventListener('click',e=>{
   if(a==='opcsel'){if(S.pick){S.pick.sel[t.dataset.g]=+t.dataset.o;render()}return}
   if(a==='opcno'){S.pick=null;render();return}
   if(a==='opcok'){const i=S.menu.find(x=>x.id===S.pick?.id);if(!i)return;const sel=S.pick.sel;if((i.opc||[]).some((g,k)=>sel[k]==null)){toast('Selecione uma opção em cada grupo');return}S.pick=null;lancar(i,sel);return}
-  if(a==='esub'){S.esub=t.dataset.s;S.fq='';render();return}
+  if(a==='esub'){S.esub=t.dataset.s;S.fq='';render();$('#eaqui')?.scrollIntoView({block:'start',behavior:'smooth'});return}
   if(a==='irgastos'){S.tab='gastos';S.gsub='gastos';render();window.scrollTo(0,0);return}
   if(a==='delgasto'){pedirSenha(a,id);return}
   if(a==='mfeita'){const m=S.manu.find(x=>x.id===id);if(!m)return;const q=k=>document.querySelector(`[${k}="${CSS.escape(id)}"]`),d=q('data-md')?.value||hoje(),ob=(q('data-mo')?.value||'').trim(),c=N(q('data-mc')?.value);
