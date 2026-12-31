@@ -149,6 +149,13 @@ begin
       and coalesce(jsonb_typeof(d->'pessoas'), '') = 'number' and (d->>'pessoas')::numeric between 1 and 300;
   end if;
   if c = 'vendedores' then return p = 'caixa' and tipo = 'set' and antes is null; end if;
+  if c = 'remessas' then -- da casa para o barco: a equipe só confirma a chegada, uma vez
+    if tipo <> 'update' or antes is null or coalesce(d->>'st', '') <> 'chegou' then return false; end if;
+    if antes->>'st' = 'chegou' then return null; end if;
+    if coalesce(antes->>'st', '') <> 'caminho' or (d - 'st' - 'chegou' - 'cPor' - 'cNome' - 'cTs') <> '{}'::jsonb
+      or coalesce(jsonb_typeof(d->'chegou'), '') <> 'number' or coalesce(jsonb_typeof(antes->'qtd'), '') <> 'number' then return false; end if;
+    return (d->>'chegou')::numeric between 0 and (antes->>'qtd')::numeric;
+  end if;
   if not (c in ('lancamentos', 'saldo', 'perdas')
       or (p in ('funcionario', 'caixa') and c in ('passageiros','reservas','equipeDia','apagados','estobs','checklist','validades'))
       or (p = 'caixa' and c in ('caixaDia', 'fechamentos', 'conferencia'))) then return false; end if;

@@ -32,6 +32,22 @@ test("auditoria só cresce, nem o dono apaga", () => {
   assert.equal(pode(dono, op("update", "auditoria", "x", {}), {}, HOJE), false);
   assert.equal(pode(dono, op("set", "auditoria", "x", {}), {}, HOJE), null);
 });
+test("equipe só confirma a chegada no barco, uma vez, sem mudar o que foi mandado", () => {
+  const r = { estId: "s1", qtd: 4000, barco: "caminante", st: "caminho" }, ok = { st: "chegou", chegou: 3500, cNome: "Ana", cTs: 1 };
+  for (const papel of ["cozinha", "bar", "funcionario", "caixa"]) {
+    const q = { id: "e", papel };
+    assert.equal(pode(q, op("update", "remessas", "r", ok), r, HOJE), true);
+    assert.equal(pode(q, op("update", "remessas", "r", ok), { ...r, st: "chegou" }, HOJE), null);
+    assert.equal(pode(q, op("update", "remessas", "r", ok), { ...r, st: "cancelada" }, HOJE), false);
+    assert.equal(pode(q, op("update", "remessas", "r", { ...ok, chegou: 9000 }), r, HOJE), false);
+    assert.equal(pode(q, op("update", "remessas", "r", { ...ok, qtd: 1 }), r, HOJE), false);
+    assert.equal(pode(q, op("update", "remessas", "r", { dif: "voltou" }), r, HOJE), false);
+    assert.equal(pode(q, op("set", "remessas", "n", r), null, HOJE), false);
+    assert.equal(pode(q, op("delete", "remessas", "r"), r, HOJE), false);
+  }
+  assert.equal(pode({ id: "g", papel: "gerente" }, op("set", "remessas", "n", r), null, HOJE), true);
+  assert.equal(vista(agente, "remessas", "r", r), null);
+});
 test("quem não foi liberado não vê nem grava nada", () => {
   const p = { id: "z", papel: "pendente" };
   assert.equal(vista(p, "passageiros", "x", minha), null);
